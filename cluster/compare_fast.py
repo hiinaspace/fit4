@@ -1,6 +1,7 @@
 """Compare the new fast pipeline against the old full-sweep ground truth.
 
-Usage: python3 compare_fast.py ORACLE_DIR FAST_DIR   (e.g. /mnt/pool/fit4-sweep-eval/cluster .../cluster-fast)
+Usage: python3 compare_fast.py ORACLE_DIR FAST_DIR [PREFIXES]  (PREFIXES: comma list of window-id prefixes to include, e.g. d or c,w; default all)
+  e.g.   (e.g. /mnt/pool/fit4-sweep-eval/cluster .../cluster-fast)
 Prints Markdown. Fields compared:
   oracle (old tooling): dump.meta.winner, winner XPSNR = the winner candidate's final xpsnr_yuv in dump.candidates
     (final=true, label == winner), dump.meta.wall_s, cpu_s.children_user + children_sys, dump.meta.limit.
@@ -35,7 +36,9 @@ def f(x, n=1):
 
 def main():
     od, fd = Path(sys.argv[1]), Path(sys.argv[2])
+    pre = tuple(sys.argv[3].split(",")) if len(sys.argv) > 3 else ()
     ids = sorted({p.name.split(".")[0] for p in fd.glob("*.json")} | {p.name.split(".")[0] for p in fd.glob("*.error.json")})
+    ids = [i for i in ids if i.startswith(pre)]
     rows, fails, over = [], [], []
     print("| window | old winner | old dB | old s | old CPU-s | new winner | new dB | new s | new CPU-s | dB diff | CPU ratio | wall ratio | under limit | same winner |")
     print("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")

@@ -34,6 +34,26 @@ def reference_filter(src: Source) -> str:
     return norm_filter(src) + ",setpts=PTS-STARTPTS"
 
 
+_NUM = r"(\d+(?:\.\d+)?|inf)"
+
+
+def parse_xpsnr(text: str) -> tuple[float, float, float] | None:
+    """The last (y, u, v) XPSNR summary in ffmpeg's stderr, or None.
+
+    The three figures are normally on one line, but another writer on the same stderr (a muxer warning,
+    for instance) can cut the line between them, so u and v are looked for in the text after the last
+    `XPSNR y:` rather than on the same line.
+    """
+    heads = list(re.finditer(r"XPSNR\s+y:\s*" + _NUM, text))
+    if not heads:
+        return None
+    tail = text[heads[-1].end() :][:2000]
+    u, v = re.search(r"\bu:\s*" + _NUM, tail), re.search(r"\bv:\s*" + _NUM, tail)
+    if not u or not v:
+        return None
+    return float(heads[-1].group(1)), float(u.group(1)), float(v.group(1))
+
+
 def score(src: Source, dist: Path, stats: Path, ssim: bool = True) -> Score:
     if ssim:
         lavfi = (
@@ -57,16 +77,17 @@ def score(src: Source, dist: Path, stats: Path, ssim: bool = True) -> Score:
             str(src.path),
             "-lavfi",
             lavfi,
+            "-an",  # the source's audio would be auto-mapped into the null muxer, whose warnings interleave with the stats
             "-f",
             "null",
             "-",
         ],
         capture=True,
     ).stderr
-    m = re.findall(r"XPSNR\s+y:\s*([\d.inf]+)\s+u:\s*([\d.inf]+)\s+v:\s*([\d.inf]+)", out)
-    if not m:
+    yuv = parse_xpsnr(out)
+    if yuv is None:
         raise RuntimeError(f"no XPSNR in ffmpeg output for {dist}:\n{out[-2000:]}")
-    y, u, v = (float(x) for x in m[-1])
+    y, u, v = yuv
     s = re.findall(r"SSIM Y:([\d.]+)", out)
     per = [float(x) for x in re.findall(r"XPSNR y:\s*([\d.inf]+)", stats.read_text())]
     return Score(xpsnr_y=y, xpsnr_yuv=(4 * y + u + v) / 6, ssim_y=float(s[-1]) if s else 0.0, per_frame_y=per)

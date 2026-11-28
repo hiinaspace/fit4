@@ -218,6 +218,7 @@ def run_finals(
     overrides: dict[str, str] | None = None,
     on_done: Callable[[], None] = lambda: None,
     extra_rounds: int = EXTRA_ROUNDS,
+    width: int | None = None,
 ) -> list[Trial]:
     """Fit every candidate to the size band with 2-pass encodes tried side by side, in rounds.
 
@@ -226,7 +227,7 @@ def run_finals(
     round aims between its results. Only the chosen encode of each candidate is
     scored. A candidate that never gets under the limit is logged and dropped.
     """
-    width = max(1, min(3, 4 // max(1, len(cands))))
+    width = width or max(1, min(3, 4 // max(1, len(cands))))  # bitrates per candidate in round 1
     todo: dict[Candidate, list[float]] = {
         c: [budget_kbps(src, c, limit, audio) * m for m in FIRST_ROUND[width]] for c in cands
     }

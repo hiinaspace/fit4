@@ -37,6 +37,19 @@ def curve_for(probe: Probe, cand: Candidate):
     return None
 
 
+def floor_ratio(probe: Probe, cand: Candidate, limit: int, audio_kbps: float = 0.0) -> float | None:
+    """The window's video budget over the candidate's CRF-63 bitrate (the VP9 floor rule compares this with 2); None without a curve."""
+    from .preflight import video_budget
+
+    curve = curve_for(probe, cand)
+    if curve is None or not curve.points:
+        return None
+    a, b = probe.start, probe.start + probe.duration
+    floor_kbps = probe.kbps_at(curve, max(curve.points, key=lambda p: p.crf), a, b)
+    kb = video_budget(limit, b - a, audio_kbps)
+    return kb / floor_kbps if floor_kbps > 0 and kb > 0 else None
+
+
 def decide(
     probe: Probe,
     cands: Sequence[Candidate],

@@ -317,6 +317,97 @@ def cross_check_x264(src, finals, cands, limit, work, layout, audio, cache, marg
         return finals
 
 
+# Half the source frame rate: x264 screens at the leader's height; a final if within HALF_MARGIN_DB of the leader's
+# final, and only then VP9 as well (within HALF_VP9_MARGIN_DB of the best final). See cluster/PREREG-fast3.md.
+HALF_MARGIN_DB = 0.5
+HALF_VP9_MARGIN_DB = 0.1
+
+
+def _half_twin(cands, codec, lead, src_fps):
+    return [
+        c for c in cands
+        if c.codec == codec and c.height == lead.cand.height and abs(float(c.fps) - src_fps / 2) < 1e-3
+    ]  # fmt: skip
+
+
+def half_rate_check(src, finals, cands, limit, work, layout, audio, cache, margin=HALF_MARGIN_DB):
+    """The probe never looks at x264 below the source frame rate, and the grid's half-rate row only reaches a final
+    through it. When the leader runs at full rate, screen x264 at half the source rate at the leader's height (one
+    screening encode); a score within `margin` dB of the leader's final earns it a final, and then VP9 at the same
+    geometry gets the same chance within HALF_VP9_MARGIN_DB."""
+    lead = max(finals, key=lambda t: t.score.primary)
+    fps = float(src.fps)
+    if margin < 0 or float(lead.cand.fps) < 0.75 * fps or fps / 2 < 10:
+        return finals
+    twin = _half_twin(cands, "x264", lead, fps)
+    if not twin or any(t.cand == twin[0] for t in finals):
+        return finals
+    try:
+        scr = run_stage("half-rate check", src, twin, limit, work, final=False, layout=layout, audio=audio, cache=cache)
+    except RuntimeError:
+        return finals
+    gap = scr[0].score.primary - lead.score.primary
+    scr[0].enc.path.unlink(missing_ok=True)
+    log(f"half-rate check: {twin[0].label()} screens {gap:+.2f} dB against {lead.cand.label()}'s final")
+    if gap < -margin:
+        return finals
+    try:
+        finals = [*finals, *run_final_stage(src, twin, limit, work, layout.budget, audio, cache)]
+    except RuntimeError:
+        pass
+    vp9 = _half_twin(cands, "vp9", lead, fps)
+    if not vp9 or any(t.cand == vp9[0] for t in finals):
+        return finals
+    try:
+        scr = run_stage("half-rate check (vp9)", src, vp9, limit, work, final=False, layout=layout, audio=audio, cache=cache)
+    except RuntimeError:
+        return finals
+    best = max(t.score.primary for t in finals)
+    scr[0].enc.path.unlink(missing_ok=True)
+    log(f"half-rate check: {vp9[0].label()} screens {scr[0].score.primary - best:+.2f} dB against the best final")
+    if scr[0].score.primary < best - HALF_VP9_MARGIN_DB:
+        return finals
+    try:
+        return [*finals, *run_final_stage(src, vp9, limit, work, layout.budget, audio, cache)]
+    except RuntimeError:
+        return finals
+
+
+# A VP9 geometry the floor rule pruned (budget under 2x its CRF-63 bitrate) whose ratio is at least this still
+# fit in the data behind PREREG-fast3.md (1.83 and 1.88 fit, 1.88 and lower did not): one try when VP9 leads.
+FLOOR_TRY_MIN_RATIO = 1.5
+
+
+def floor_try(src, finals, skipped, pf, limit, work, layout, audio, cache):
+    """When a VP9 final leads, the tallest floor-pruned full-rate VP9 geometry taller than the leader's gets one
+    final-preset encode at the budget bitrate; it joins the finals if that fits and is dropped if it overshoots."""
+    lead = max(finals, key=lambda t: t.score.primary)
+    if lead.cand.codec != "vp9":
+        return finals
+    akb = preflight.audio_kbps_for(src, audio).get("vp9", 0.0)
+    eligible = []
+    for c in skipped:
+        if c.codec != "vp9" or c.height <= lead.cand.height or float(c.fps) < 0.75 * float(src.fps):
+            continue
+        if any(t.cand == c for t in finals):
+            continue
+        ratio = prune.floor_ratio(pf, c, limit, akb)
+        if ratio is not None and FLOOR_TRY_MIN_RATIO <= ratio < preflight.VP9_FLOOR:
+            eligible.append((c, ratio))
+    if not eligible:
+        return finals
+    c, ratio = max(eligible, key=lambda t: t[0].height)
+    log(f"floor try: {c.label()} is under the 2x floor rule ({ratio:.2f}x) and taller than the leader; one encode")
+    try:
+        got = run_finals(
+            src, [c], limit, work, budget=layout.budget, audio=audio, low=FINAL_LOW, max_rounds=1, extra_rounds=0,
+            width=1, log=log, cache=cache,
+        )  # fmt: skip
+    except RuntimeError:
+        return finals
+    return [*finals, *got]
+
+
 def run_onepass_stage(src, cands, limit, work, pf, **kw):
     with Progress(
         TextColumn("{task.description}"), BarColumn(), MofNCompleteColumn(), TimeElapsedColumn(), console=CONSOLE,
@@ -514,6 +605,10 @@ def run(args: argparse.Namespace) -> int:
             finals = run_final_stage(src, fin, limit, work, layout.budget, audio, cache)
         if pf is not None and "x264" in codecs and "vp9" in codecs:
             finals = cross_check_x264(src, finals, cands + skipped, limit, work, layout, audio, cache, args.cross_margin)
+        if pf is not None and "x264" in codecs:
+            finals = half_rate_check(src, finals, cands + skipped, limit, work, layout, audio, cache)
+        if pf is not None and "vp9" in codecs:
+            finals = floor_try(src, finals, skipped, pf, limit, work, layout, audio, cache)
     finally:
         log(f"first passes: {cache.runs} run, {cache.hits} reused")
         cache.clear()

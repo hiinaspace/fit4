@@ -376,11 +376,16 @@ def half_rate_check(src, finals, cands, limit, work, layout, audio, cache, margi
 # A VP9 geometry the floor rule pruned (budget under 2x its CRF-63 bitrate) whose ratio is at least this still
 # fit in the data behind PREREG-fast3.md (1.83 and 1.88 fit, 1.88 and lower did not): one try when VP9 leads.
 FLOOR_TRY_MIN_RATIO = 1.5
+# After that first encode, the normal correction rounds follow only when it overshot by at most this share of the
+# limit (PREREG-fast4.md: d02's 1080p overshot by 16.3 % and fit on try 3; the lowest hopeless one was 17.2 %).
+FLOOR_TRY_MAX_OVER = 0.17
+FLOOR_TRY_ROUNDS = 3
 
 
 def floor_try(src, finals, skipped, pf, limit, work, layout, audio, cache):
     """When a VP9 final leads, the tallest floor-pruned full-rate VP9 geometry taller than the leader's gets one
-    final-preset encode at the budget bitrate; it joins the finals if that fits and is dropped if it overshoots."""
+    final-preset encode at the budget bitrate; it joins the finals if that fits, is corrected for up to
+    FLOOR_TRY_ROUNDS rounds if it overshot by at most FLOOR_TRY_MAX_OVER, and is dropped if it overshot more."""
     lead = max(finals, key=lambda t: t.score.primary)
     if lead.cand.codec != "vp9":
         return finals
@@ -397,11 +402,11 @@ def floor_try(src, finals, skipped, pf, limit, work, layout, audio, cache):
     if not eligible:
         return finals
     c, ratio = max(eligible, key=lambda t: t[0].height)
-    log(f"floor try: {c.label()} is under the 2x floor rule ({ratio:.2f}x) and taller than the leader; one encode")
+    log(f"floor try: {c.label()} is under the 2x floor rule ({ratio:.2f}x) and taller than the leader; one encode, more if it overshoots by at most {FLOOR_TRY_MAX_OVER:.0%}")
     try:
         got = run_finals(
-            src, [c], limit, work, budget=layout.budget, audio=audio, low=FINAL_LOW, max_rounds=1, extra_rounds=0,
-            width=1, log=log, cache=cache,
+            src, [c], limit, work, budget=layout.budget, audio=audio, low=FINAL_LOW,
+            max_rounds=FLOOR_TRY_ROUNDS, extra_rounds=0, width=1, log=log, cache=cache, abandon_over=FLOOR_TRY_MAX_OVER,
         )  # fmt: skip
     except RuntimeError:
         return finals

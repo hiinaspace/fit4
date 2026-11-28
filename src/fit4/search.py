@@ -219,6 +219,7 @@ def run_finals(
     on_done: Callable[[], None] = lambda: None,
     extra_rounds: int = EXTRA_ROUNDS,
     width: int | None = None,
+    abandon_over: float | None = None,
 ) -> list[Trial]:
     """Fit every candidate to the size band with 2-pass encodes tried side by side, in rounds.
 
@@ -226,6 +227,8 @@ def run_finals(
     is done as soon as one result lands in [low*limit, limit], else the next
     round aims between its results. Only the chosen encode of each candidate is
     scored. A candidate that never gets under the limit is logged and dropped.
+    With `abandon_over`, a candidate whose smallest size after round 1 is over limit * (1 + abandon_over)
+    is dropped there instead of being corrected.
     """
     width = width or max(1, min(3, 4 // max(1, len(cands))))  # bitrates per candidate in round 1
     todo: dict[Candidate, list[float]] = {
@@ -272,6 +275,9 @@ def run_finals(
                 continue
             pts = [(k, sz) for k, sz, _ in results[c]]
             if any(low * limit <= sz <= limit for _, sz in pts):
+                done.add(c)
+                continue
+            if abandon_over is not None and rnd == 0 and min(sz for _, sz in pts) > limit * (1 + abandon_over):
                 done.add(c)
                 continue
             ranked = sorted(pts, reverse=True)

@@ -5,7 +5,8 @@ from pathlib import Path
 here = Path(__file__).resolve().parent
 n = int(sys.argv[1])
 out = Path(sys.argv[2]) if len(sys.argv) > 2 else here / "shards"
-corpus = json.load(open(here / "windows.json"))
+import os
+corpus = json.load(open(os.environ.get("WINDOWS") or here / "windows.json"))
 ids = sys.argv[3].split(",") if len(sys.argv) > 3 else [w["id"] for w in corpus]
 by = {w["id"]: w for w in corpus}
 src = {}

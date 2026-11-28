@@ -79,3 +79,12 @@ line (task 1). These change no encodes and no scores.
   unmodified after the first d-window fast run starts.
 - Judging: `cluster/compare_fast.py`, a miss is more than 0.3 dB under the ground-truth winner; the old 41 windows
   must stay at least 39 within 0.3 dB with c30 caught; the 14 new windows are reported separately with every miss's cause.
+
+## Amendment A1 (2026-11-28, after the pool and its duplicate ratios were computed, before any ground-truth or fast run on a d window)
+
+The pool (seed 20261128) holds 40 windows and uses up the readable eligible recordings: a second draw is empty. At the
+planned threshold 0.40 only 3 of the 40 qualify (p07 0.497, p08 0.458, p10 0.422), too few for the six half-rate
+candidates required. The threshold becomes 0.30 (next in line: p27 0.363, p16 0.348, p32 0.325, p11 0.302; then p15
+0.238), which gives exactly 7 qualifying windows from 7 recordings. Nothing else changes: those 7 plus the first 7 of
+the remaining pool windows in draw order (p01 to p09, skipping the qualifying ones) = the 14. The ratios are in
+`cluster/dup-pool-d.json`, the pool in `cluster/pool-d.json`.

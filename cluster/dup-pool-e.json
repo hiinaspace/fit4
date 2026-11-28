@@ -1,0 +1,162 @@
+{
+ "q01": {
+  "frames": 600,
+  "kept": 600,
+  "ratio": 0.0
+ },
+ "q02": {
+  "frames": 600,
+  "kept": 396,
+  "ratio": 0.34
+ },
+ "q03": {
+  "frames": 600,
+  "kept": 589,
+  "ratio": 0.0183
+ },
+ "q04": {
+  "frames": 600,
+  "kept": 566,
+  "ratio": 0.0567
+ },
+ "q05": {
+  "frames": 600,
+  "kept": 598,
+  "ratio": 0.0033
+ },
+ "q06": {
+  "frames": 600,
+  "kept": 573,
+  "ratio": 0.045
+ },
+ "q07": {
+  "frames": 600,
+  "kept": 567,
+  "ratio": 0.055
+ },
+ "q08": {
+  "frames": 600,
+  "kept": 584,
+  "ratio": 0.0267
+ },
+ "q09": {
+  "frames": 600,
+  "kept": 600,
+  "ratio": 0.0
+ },
+ "q10": {
+  "frames": 600,
+  "kept": 457,
+  "ratio": 0.2383
+ },
+ "q11": {
+  "frames": 600,
+  "kept": 542,
+  "ratio": 0.0967
+ },
+ "q12": {
+  "frames": 600,
+  "kept": 600,
+  "ratio": 0.0
+ },
+ "q13": {
+  "frames": 600,
+  "kept": 429,
+  "ratio": 0.285
+ },
+ "q14": {
+  "frames": 600,
+  "kept": 600,
+  "ratio": 0.0
+ },
+ "q15": {
+  "frames": 600,
+  "kept": 580,
+  "ratio": 0.0333
+ },
+ "q16": {
+  "frames": 600,
+  "kept": 581,
+  "ratio": 0.0317
+ },
+ "q17": {
+  "frames": 600,
+  "kept": 596,
+  "ratio": 0.0067
+ },
+ "q18": {
+  "frames": 600,
+  "kept": 600,
+  "ratio": 0.0
+ },
+ "q19": {
+  "frames": 600,
+  "kept": 545,
+  "ratio": 0.0917
+ },
+ "q20": {
+  "frames": 600,
+  "kept": 521,
+  "ratio": 0.1317
+ },
+ "q21": {
+  "frames": 600,
+  "kept": 600,
+  "ratio": 0.0
+ },
+ "q22": {
+  "frames": 600,
+  "kept": 455,
+  "ratio": 0.2417
+ },
+ "q23": {
+  "frames": 600,
+  "kept": 522,
+  "ratio": 0.13
+ },
+ "q24": {
+  "frames": 600,
+  "kept": 588,
+  "ratio": 0.02
+ },
+ "q25": {
+  "frames": 600,
+  "kept": 600,
+  "ratio": 0.0
+ },
+ "q26": {
+  "frames": 600,
+  "kept": 586,
+  "ratio": 0.0233
+ },
+ "q27": {
+  "frames": 600,
+  "kept": 591,
+  "ratio": 0.015
+ },
+ "q28": {
+  "frames": 600,
+  "kept": 598,
+  "ratio": 0.0033
+ },
+ "q29": {
+  "frames": 600,
+  "kept": 562,
+  "ratio": 0.0633
+ },
+ "q30": {
+  "frames": 600,
+  "kept": 584,
+  "ratio": 0.0267
+ },
+ "q31": {
+  "frames": 600,
+  "kept": 599,
+  "ratio": 0.0017
+ },
+ "q32": {
+  "frames": 600,
+  "kept": 599,
+  "ratio": 0.0017
+ }
+}

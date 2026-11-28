@@ -60,7 +60,10 @@ def main():
             if len(picks) >= N_NEW:
                 break
             # use every recording once before any gets a second window
-            least = min(per_file[x["file"]] for x in cands if per_file[x["file"]] < MAX_PER_FILE)
+            open_files = [per_file[x["file"]] for x in cands if per_file[x["file"]] < MAX_PER_FILE]
+            if not open_files:  # every eligible recording already has its window (a pool smaller than N_NEW)
+                break
+            least = min(open_files)
             opts = [x for x in by_group[g] if per_file[x["file"]] == least]
             if not opts:
                 continue

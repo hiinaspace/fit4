@@ -94,7 +94,7 @@ def test_floor_try_tallest_in_band_once(monkeypatch):
     calls = floor(monkeypatch, {1080: 1.88, 900: 1.6, 1440: 1.2, 540: 1.9}, 32.8)
     skipped = [Candidate("vp9", h, Fraction(60)) for h in (1440, 1080, 900, 540)]
     out = fl([trial("vp9", 720, 32.0)], skipped)
-    assert calls == [(1080, 1, 0, 1)]  # 1440 is under the 1.5 bound, 540 is not taller than the 720p leader
+    assert calls == [(1080, cli.FLOOR_TRY_ROUNDS, 0, 1)]  # 1440 is under the 1.5 bound, 540 is not taller than the 720p leader
     assert len(out) == 2 and max(out, key=lambda t: t.score.primary).cand.height == 1080
 
 

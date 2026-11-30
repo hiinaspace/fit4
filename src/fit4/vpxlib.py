@@ -13,6 +13,7 @@ once if a fast-library encode fails.
 
 from __future__ import annotations
 
+import importlib
 import os
 import platform
 import re
@@ -67,18 +68,14 @@ def find_lib_dir() -> Path | None:
     if override:
         return Path(override)
     try:
-        import libvpx_fit4  # ty: ignore[unresolved-import]
-
-        return Path(libvpx_fit4.lib_dir())
+        return Path(importlib.import_module("libvpx_fit4").lib_dir())
     except (ImportError, AttributeError, OSError, TypeError):  # absent or a broken install: no fast library
         return None
 
 
 def wheel_version() -> str | None:
     try:
-        import libvpx_fit4  # ty: ignore[unresolved-import]
-
-        return str(libvpx_fit4.VERSION)
+        return str(importlib.import_module("libvpx_fit4").VERSION)
     except (ImportError, AttributeError):
         return None
 

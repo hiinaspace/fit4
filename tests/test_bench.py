@@ -16,7 +16,9 @@ def test_parse_cpuinfo():
     assert info == {"cpu_model": "Fancy CPU 9000", "avx2": True, "avx512f": True, "avx512bw": False}
 
 
-def test_fixture_unpublished_asks_for_a_clip():
+def test_fixture_unpublished_asks_for_a_clip(monkeypatch):
+    monkeypatch.setattr(bench, "FIXTURE_URL", None)
+    monkeypatch.setattr(bench, "FIXTURE_SHA256", None)
     with pytest.raises(Exception, match="pass a video"):
         bench.fetch_fixture()
     assert cli.main(["bench"]) == 2

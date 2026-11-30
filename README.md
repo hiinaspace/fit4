@@ -194,7 +194,9 @@ VP9 is most of a sweep's time. fit4 can run its VP9 encodes with a faster build 
 `LD_LIBRARY_PATH` for the VP9 ffmpeg calls only, and asks ffmpeg which library it actually loaded. An ffmpeg that
 links libvpx statically or under another soname ignores it, and then the stock library runs.
 
-The wheel is not released yet. Until it is, point `FIT4_LIBVPX_DIR` at a directory holding its `libvpx.so.12`.
+On Linux x86-64 the wheel installs with fit4, from the [libvpx-fit4](https://github.com/hiinaspace/libvpx-fit4)
+releases (source, patches and measurements are there). `FIT4_LIBVPX_DIR` points fit4 at another directory holding a
+`libvpx.so.12` instead.
 
 `--libvpx auto|stock|fast` (default `auto`):
 
@@ -219,9 +221,11 @@ interleaved, and prints min and median wall and CPU time per pass, output size, 
 If the fast library is absent or your ffmpeg ignores it, it prints `incompatible: <reason>` and your system facts
 and exits 0. It writes `fit4-bench.json` (or `--json PATH`) with the CPU model and AVX flags, core count, kernel,
 ffmpeg and fit4 versions, both encoder version lines, the clip's name and sha256 (no paths) and every round's
-numbers. Please send that file back. Without a clip path it will use a pinned test clip once one is published.
+numbers. Please send that file back. Without a clip path it downloads a pinned 31 MB test clip (CC0) into `~/.cache/fit4`.
 
-The speed-up number will be filled in here after the release wheel has been measured.
+Measured on one Ryzen 7 9800X3D: `fit4 bench` on the pinned clip took 15.8 s with stock and 7.9 s with fast (both
+passes, wall); a whole default `fit4` run on a 20 s 1080p60 clip took 298 s and 185 s and picked the same variant
+at the same size, XPSNR 32.69 and 32.63 dB. Not measured on other CPUs yet.
 
 ## Development
 

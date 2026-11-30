@@ -14,10 +14,12 @@ import json
 import os
 import platform
 import resource
+import ssl
 import statistics
 import subprocess
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -29,9 +31,9 @@ from . import ff, metrics, vpxlib
 from .encode import Candidate, _video_cmd
 from .probe import BadInput, Source, probe, trim
 
-# The pinned clip `fit4 bench` uses when none is given. Not published yet: while these are None the command asks for a path.
-FIXTURE_URL: str | None = None
-FIXTURE_SHA256: str | None = None
+# The pinned clip `fit4 bench` uses when none is given. While these are None the command asks for a path.
+FIXTURE_URL: str | None = "https://github.com/hiinaspace/libvpx-fit4/releases/download/clips-1/quake_720p60.mp4"
+FIXTURE_SHA256: str | None = "feb3c965215e943ac635d6ff7849a0e4774cf5e4ef3161a43d507e27f3498849"
 
 DEFAULT_JSON = "fit4-bench.json"
 CPU_FLAGS = ("avx2", "avx512f", "avx512bw")
@@ -50,6 +52,20 @@ def cache_dir() -> Path:
     return Path(base) / "fit4"
 
 
+# Standalone Python builds do not always find the distribution's CA bundle on their own.
+CA_BUNDLES = ("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/cert.pem")
+
+
+def _tls_context() -> ssl.SSLContext:
+    ctx = ssl.create_default_context()
+    if not os.environ.get("SSL_CERT_FILE"):
+        for bundle in CA_BUNDLES:
+            if Path(bundle).is_file():
+                ctx.load_verify_locations(bundle)
+                break
+    return ctx
+
+
 def fetch_fixture(url: str | None = None, sha256: str | None = None, dest_dir: Path | None = None) -> Path:
     """Download the pinned clip into the user cache (once), checking its sha256 before it is used."""
     url = FIXTURE_URL if url is None else url
@@ -62,9 +78,13 @@ def fetch_fixture(url: str | None = None, sha256: str | None = None, dest_dir: P
         return dest
     dest_dir.mkdir(parents=True, exist_ok=True)
     part = dest.with_name(dest.name + ".part")
-    with urllib.request.urlopen(url, timeout=60) as r, part.open("wb") as f:
-        while chunk := r.read(1 << 20):
-            f.write(chunk)
+    try:
+        with urllib.request.urlopen(url, timeout=60, context=_tls_context()) as r, part.open("wb") as f:
+            while chunk := r.read(1 << 20):
+                f.write(chunk)
+    except (urllib.error.URLError, OSError) as e:
+        part.unlink(missing_ok=True)
+        raise BadInput(f"could not download the bench clip ({e}); pass a video instead: `fit4 bench clip.mp4`") from e
     if sha256_file(part) != sha256:
         part.unlink(missing_ok=True)
         raise BadInput("the downloaded bench clip did not match its pinned sha256; not using it")

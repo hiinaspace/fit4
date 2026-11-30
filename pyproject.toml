@@ -9,7 +9,12 @@ authors = [
     { name = "Hiina", email = "hiina@hiina.space" }
 ]
 requires-python = ">=3.12"
-dependencies = ["rich>=13"]
+dependencies = [
+    "rich>=13",
+    # Faster VP9: a drop-in libvpx.so.12 (see README, "Faster VP9"). Linux x86-64 only; elsewhere fit4 uses
+    # the libvpx its ffmpeg already has.
+    "libvpx-fit4 @ https://github.com/hiinaspace/libvpx-fit4/releases/download/v1.17.0-fit4.1/libvpx_fit4-1.17.0.1-py3-none-manylinux_2_28_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
+]
 keywords = ["ffmpeg", "video", "x264", "vp9", "xpsnr", "encoding"]
 classifiers = [
     "Environment :: Console",
@@ -31,6 +36,10 @@ fit4 = "fit4.cli:main"
 requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
+[tool.hatch.metadata]
+# hatchling refuses direct URL dependencies unless the build opts in.
+allow-direct-references = true
+
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
@@ -43,16 +52,3 @@ line-length = 120
 
 [tool.pytest.ini_options]
 markers = ["ffmpeg: runs a real (seconds-long) ffmpeg encode; skipped when ffmpeg lacks the needed features"]
-
-# The faster libvpx wheel is not released yet. When it is, fit4 depends on it on Linux x86-64 only
-# (the URL below is a placeholder for the release asset):
-#
-#   dependencies = [
-#       "rich>=13",
-#       "libvpx-fit4 @ https://example.invalid/libvpx_fit4-<version>-py3-none-manylinux_2_17_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
-#   ]
-#
-# hatchling refuses direct URL dependencies unless the build opts in:
-#
-#   [tool.hatch.metadata]
-#   allow-direct-references = true

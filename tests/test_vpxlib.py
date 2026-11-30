@@ -18,6 +18,12 @@ X264 = Candidate("x264", 720, Fraction(30))
 FAST = vpxlib.Backend("fast", "v1.17.0-fit4.1", None, {"LD_LIBRARY_PATH": "/fast"})
 
 
+@pytest.fixture
+def fastdir(tmp_path):
+    (tmp_path / "libvpx.so.12").write_bytes(b"")
+    return tmp_path
+
+
 @pytest.fixture(autouse=True)
 def reset_backend():
     vpxlib.configure(vpxlib.STOCK, "auto")
@@ -45,47 +51,52 @@ def fake(monkeypatch, lib_dir, version):
     return calls
 
 
-def test_select_auto_fast(monkeypatch):
-    calls = fake(monkeypatch, Path("/fast"), "v1.17.0-fit4.1")
+def test_select_auto_fast(monkeypatch, fastdir):
+    calls = fake(monkeypatch, fastdir, "v1.17.0-fit4.1")
     b = vpxlib.select("auto")
     assert (b.name, b.version, b.reason) == ("fast", "v1.17.0-fit4.1", None)
-    assert b.env is not None and b.env["LD_LIBRARY_PATH"].startswith("/fast")
-    assert calls == [Path("/fast")]
+    assert b.env is not None and b.env["LD_LIBRARY_PATH"].startswith(str(fastdir))
+    assert calls == [fastdir]
 
 
 @pytest.mark.parametrize(
     "lib,ver,reason",
     [
         (None, None, "no fast library installed"),
-        (Path("/fast"), "v1.17.0", "this ffmpeg did not load it (reported v1.17.0)"),
-        (Path("/fast"), None, "probe encode failed"),
+        ("dir", "v1.17.0", "this ffmpeg did not load it (reported v1.17.0)"),
+        ("dir", None, "probe encode failed"),
     ],
 )
-def test_select_auto_stock(monkeypatch, lib, ver, reason):
-    fake(monkeypatch, lib, ver)
+def test_select_auto_stock(monkeypatch, fastdir, lib, ver, reason):
+    fake(monkeypatch, fastdir if lib == "dir" else None, ver)
     b = vpxlib.select("auto")
     assert (b.name, b.env, b.reason) == ("stock", None, reason)
     with pytest.raises(BadInput, match="--libvpx fast: " + reason.replace("(", r"\(").replace(")", r"\)")):
         vpxlib.select("fast")
 
 
-def test_select_fast_and_stock(monkeypatch):
-    fake(monkeypatch, Path("/fast"), "v1.17.0-fit4.1")
+def test_missing_library_file_is_named(tmp_path):
+    assert vpxlib.classify(tmp_path) == (None, "no libvpx.so.12 in the fast library directory")
+
+
+def test_select_fast_and_stock(monkeypatch, fastdir):
+    fake(monkeypatch, fastdir, "v1.17.0-fit4.1")
     assert vpxlib.select("fast").name == "fast"
-    calls = fake(monkeypatch, Path("/fast"), "v1.17.0-fit4.1")
+    calls = fake(monkeypatch, fastdir, "v1.17.0-fit4.1")
     b = vpxlib.select("stock")
     assert (b.name, b.env, b.reason) == ("stock", None, None) and calls == []
 
 
 def test_env_prepends_and_leaves_parent_alone(monkeypatch):
+    FASTDIR = Path("/fast")
     monkeypatch.setenv("LD_LIBRARY_PATH", "/old")
-    env = vpxlib.make_env(Path("/fast"))
+    env = vpxlib.make_env(FASTDIR)
     assert env["LD_LIBRARY_PATH"] == "/fast:/old"
     import os
 
     assert os.environ["LD_LIBRARY_PATH"] == "/old"
     monkeypatch.delenv("LD_LIBRARY_PATH")
-    assert vpxlib.make_env(Path("/fast"))["LD_LIBRARY_PATH"] == "/fast"
+    assert vpxlib.make_env(FASTDIR)["LD_LIBRARY_PATH"] == "/fast"
     assert "LD_LIBRARY_PATH" not in os.environ
 
 

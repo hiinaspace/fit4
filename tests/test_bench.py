@@ -53,7 +53,6 @@ def _ffmpeg_ok() -> str | None:
 
 
 why = _ffmpeg_ok()
-needs_ffmpeg = [pytest.mark.ffmpeg, pytest.mark.skipif(why is not None, reason=f"needs ffmpeg with libvpx: {why}")]
 
 
 def make_clip(path: Path, seconds: int = 2):
@@ -65,8 +64,9 @@ def fast_available() -> bool:
     return bool(LIB) and vpxlib.classify(vpxlib.find_lib_dir())[0] is not None
 
 
-@pytest.mark.parametrize("mark", needs_ffmpeg)
-def test_bench_incompatible_when_no_library(mark, tmp_path, monkeypatch, capsys):
+@pytest.mark.ffmpeg
+@pytest.mark.skipif(why is not None, reason=f"needs ffmpeg with libvpx: {why}")
+def test_bench_incompatible_when_no_library(tmp_path, monkeypatch, capsys):
     clip = tmp_path / "c.mp4"
     make_clip(clip)
     empty = tmp_path / "empty"
@@ -76,7 +76,7 @@ def test_bench_incompatible_when_no_library(mark, tmp_path, monkeypatch, capsys)
     out = tmp_path / "b.json"
     assert cli.main(["bench", str(clip), "--json", str(out)]) == 0
     doc = json.loads(out.read_text())
-    assert doc["result"] == "incompatible" and "did not load" in doc["reason"] or "probe" in doc["reason"]
+    assert doc["result"] == "incompatible" and "no libvpx.so.12" in doc["reason"]
     assert "incompatible:" in capsys.readouterr().err
     assert str(tmp_path) not in out.read_text()
 

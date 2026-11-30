@@ -112,6 +112,8 @@ def classify(lib_dir: Path | None) -> tuple[str | None, str | None]:
     """(version the fast library reports, why it is not usable). Exactly one of the two is None."""
     if lib_dir is None:
         return None, NO_LIB
+    if not (lib_dir / "libvpx.so.12").exists():
+        return None, "no libvpx.so.12 in the fast library directory"
     v = probe(lib_dir)
     if v is None:
         return None, "probe encode failed"

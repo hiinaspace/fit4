@@ -29,7 +29,7 @@ from dataclasses import asdict, dataclass, field
 from fractions import Fraction
 from pathlib import Path
 
-from . import ff
+from . import ff, vpxlib
 from .encode import AUDIO_KBPS, OVERHEAD, Candidate, codec_args, norm_filter
 from .metrics import score
 from .probe import Source, probe
@@ -288,21 +288,11 @@ def encode_point(reel: Source, cand: Candidate, crf: int, work: Path, threads: i
     ext = "mp4" if cand.codec == "x264" else "webm"
     out = work / f"{cand.label()}.crf{crf}.{ext}"
     vf = norm_filter(reel, cand.height, cand.fps)
-    ff.run(
-        [
-            *ff.FFMPEG,
-            "-v",
-            "error",
-            "-y",
-            "-i",
-            str(reel.path),
-            "-vf",
-            vf,
-            "-an",
-            *crf_args(cand, reel, crf, threads),
-            str(out),
-        ]
-    )
+    cmd = [
+        *ff.FFMPEG, "-v", "error", "-y", "-i", str(reel.path), "-vf", vf, "-an",
+        *crf_args(cand, reel, crf, threads), str(out),
+    ]  # fmt: skip
+    vpxlib.guard(cand.codec, lambda: ff.run(cmd, env=vpxlib.env_for(cand.codec)))
     key, inter = key_inter(out)
     sc = score(reel, out, out.with_suffix(".xpsnr.txt"))
     out.unlink()

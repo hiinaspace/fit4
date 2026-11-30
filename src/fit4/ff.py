@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 
 # Every ffmpeg call gets -nostdin and stdin=DEVNULL. Otherwise ffmpeg reads the
 # terminal for its interactive keys and can swallow a caller's heredoc or piped
@@ -24,10 +24,13 @@ class MissingFFmpeg(RuntimeError):
     """ffmpeg/ffprobe absent, or the build lacks an encoder or filter."""
 
 
-def run(args: Sequence[str], *, capture: bool = False) -> subprocess.CompletedProcess[str]:
+def run(
+    args: Sequence[str], *, capture: bool = False, env: Mapping[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run a command; `env` (a full environment) replaces the inherited one for this call only."""
     if args[0] == "ffmpeg" and "-nostdin" not in args:
         raise AssertionError("ffmpeg call without -nostdin")
-    return subprocess.run(list(args), stdin=subprocess.DEVNULL, check=True, capture_output=capture, text=True)
+    return subprocess.run(list(args), stdin=subprocess.DEVNULL, check=True, capture_output=capture, text=True, env=env)
 
 
 def parse_listing(text: str) -> set[str]:

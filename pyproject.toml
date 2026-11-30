@@ -43,3 +43,16 @@ line-length = 120
 
 [tool.pytest.ini_options]
 markers = ["ffmpeg: runs a real (seconds-long) ffmpeg encode; skipped when ffmpeg lacks the needed features"]
+
+# The faster libvpx wheel is not released yet. When it is, fit4 depends on it on Linux x86-64 only
+# (the URL below is a placeholder for the release asset):
+#
+#   dependencies = [
+#       "rich>=13",
+#       "libvpx-fit4 @ https://example.invalid/libvpx_fit4-<version>-py3-none-manylinux_2_17_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
+#   ]
+#
+# hatchling refuses direct URL dependencies unless the build opts in:
+#
+#   [tool.hatch.metadata]
+#   allow-direct-references = true

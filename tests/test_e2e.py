@@ -48,7 +48,11 @@ def test_full_pipeline(tmp_path, capsys, audio):
     assert ("audio" in streams) == audio
     report = (tmp_path / "clip.fit4.d" / "report.html").read_text()
     assert "clip.fit4." in report and str(tmp_path) not in report  # no absolute paths in shared reports
-    finals = [r for r in json.loads((tmp_path / "clip.fit4.d" / "results.json").read_text()) if r["stage"] == "final"]
+    finals = [
+        r
+        for r in json.loads((tmp_path / "clip.fit4.d" / "results.json").read_text())["results"]
+        if r["stage"] == "final"
+    ]
     assert {r["label"].split("-")[0] for r in finals} == {"x264", "vp9"}
 
 
@@ -88,7 +92,7 @@ def test_probe_prunes_and_writes_its_decisions(tmp_path, capsys):
     decisions = json.loads((work / "prune.json").read_text())
     assert len(decisions) == 4 and 1 <= sum(d["keep"] for d in decisions) < 4
     assert all(d["reason"] for d in decisions) and (work / "probe.json").exists()
-    screens = {r["label"] for r in json.loads((work / "results.json").read_text()) if r["stage"] == "screen"}
+    screens = {r["label"] for r in json.loads((work / "results.json").read_text())["results"] if r["stage"] == "screen"}
     assert screens == {d["label"] for d in decisions if d["keep"]}
     assert "ruled out" in err and "first passes:" in err
 
@@ -114,6 +118,6 @@ def test_screen_modes_deliver_under_the_limit(tmp_path, capsys, mode):
     assert rc == 0, err
     result = tmp_path / out.strip().splitlines()[-1]
     assert 0.85 * limit < result.stat().st_size <= limit
-    rows = json.loads((tmp_path / "clip.fit4.d" / "results.json").read_text())
+    rows = json.loads((tmp_path / "clip.fit4.d" / "results.json").read_text())["results"]
     assert any(r["stage"] == "final" for r in rows)
     assert (mode == "none") == (not any(r["stage"] == "screen" for r in rows))

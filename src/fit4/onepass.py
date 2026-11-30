@@ -15,7 +15,7 @@ import time
 from itertools import pairwise
 from pathlib import Path
 
-from . import ff
+from . import ff, vpxlib
 from .encode import EXT, Candidate, EncodeResult, _video_cmd, budget_kbps
 from .metrics import Score, score
 from .preflight import CandCurve, Probe
@@ -88,7 +88,7 @@ def screen_one(
     crf, slope = predict_crf(probe, curve, kbps)
     out = work / f"{cand.label()}.screen.{EXT[cand.codec]}"
     t0 = time.monotonic()
-    ff.run(crf_cmd(src, cand, crf, threads, out))
+    vpxlib.guard(cand.codec, lambda: ff.run(crf_cmd(src, cand, crf, threads, out), env=vpxlib.env_for(cand.codec)))
     sec = time.monotonic() - t0
     size = out.stat().st_size
     sc = score(src, out, out.with_suffix(".xpsnr.txt"))

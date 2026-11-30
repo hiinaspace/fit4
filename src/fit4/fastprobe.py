@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
 
-from . import ff
+from . import ff, vpxlib
 from .encode import Candidate, norm_filter
 from .layout import Layout
 from .metrics import score
@@ -105,10 +105,11 @@ def pick_crfs(codec: str, ref_kbps: float, budget_kbps: float) -> list[int]:
 def encode_point(reel: Source, cand: Candidate, crf: int, work: Path, threads: int) -> Point:
     ext = "mp4" if cand.codec == "x264" else "webm"
     out = work / f"{cand.label()}.fast{crf}.{ext}"
-    ff.run(
-        [*ff.FFMPEG, "-v", "error", "-y", "-i", str(reel.path), "-vf", norm_filter(reel, cand.height, cand.fps),
-         "-an", *fast_args(cand, reel, crf, threads), str(out)],
-    )  # fmt: skip
+    cmd = [
+        *ff.FFMPEG, "-v", "error", "-y", "-i", str(reel.path), "-vf", norm_filter(reel, cand.height, cand.fps),
+        "-an", *fast_args(cand, reel, crf, threads), str(out),
+    ]  # fmt: skip
+    vpxlib.guard(cand.codec, lambda: ff.run(cmd, env=vpxlib.env_for(cand.codec)))
     key, inter = key_inter(out)
     sc = score(reel, out, out.with_suffix(".xpsnr.txt"), ssim=False)
     out.unlink()

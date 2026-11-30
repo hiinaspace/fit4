@@ -187,6 +187,42 @@ Exit codes: 0 done (or nothing to do), 1 an encode failed or nothing fit,
 2 bad arguments or unusable input, 3 FFmpeg missing or lacking a feature,
 130 interrupted.
 
+## Faster VP9 (optional libvpx)
+
+VP9 is most of a sweep's time. fit4 can run its VP9 encodes with a faster build of libvpx, shipped as the
+`libvpx-fit4` wheel (Linux x86-64). It is a drop-in `libvpx.so.12`: fit4 puts its directory first on
+`LD_LIBRARY_PATH` for the VP9 ffmpeg calls only, and asks ffmpeg which library it actually loaded. An ffmpeg that
+links libvpx statically or under another soname ignores it, and then the stock library runs.
+
+The wheel is not released yet. Until it is, point `FIT4_LIBVPX_DIR` at a directory holding its `libvpx.so.12`.
+
+`--libvpx auto|stock|fast` (default `auto`):
+
+- `auto`: use the fast library when it is installed and your ffmpeg loads it; otherwise the stock one. If a VP9
+  encode fails on the fast library, fit4 says so once, switches the run to stock and redoes that encode.
+- `stock`: never use it.
+- `fast`: use it or exit with an error (exit 2) saying why not; no fallback.
+
+To see which one ran: the progress log has a line `VP9 encoder: ...`, and `results.json` has a `vp9_encoder`
+object (`backend`, `version`, `reason`, `fell_back`; null when VP9 was not swept). The fast library's version ends
+in `-fit4.<n>`; ffmpeg prints it at `-v info` when it opens the encoder.
+
+### `fit4 bench`
+
+```sh
+fit4 bench clip.mp4          # 6 s of the clip, at most 720p, 1000 kbps, 3 rounds, 4 threads
+fit4 bench --help            # --rounds --threads --height --kbps --seconds --json
+```
+
+It runs fit4's own screening-preset VP9 two-pass encode with stock and with fast libvpx through your ffmpeg,
+interleaved, and prints min and median wall and CPU time per pass, output size, and XPSNR of one output per backend.
+If the fast library is absent or your ffmpeg ignores it, it prints `incompatible: <reason>` and your system facts
+and exits 0. It writes `fit4-bench.json` (or `--json PATH`) with the CPU model and AVX flags, core count, kernel,
+ffmpeg and fit4 versions, both encoder version lines, the clip's name and sha256 (no paths) and every round's
+numbers. Please send that file back. Without a clip path it will use a pinned test clip once one is published.
+
+The speed-up number will be filled in here after the release wheel has been measured.
+
 ## Development
 
 ```sh

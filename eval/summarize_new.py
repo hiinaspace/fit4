@@ -20,7 +20,7 @@ for w in wins:
     d = o["dump"]
     fin = [c for c in d["candidates"] if c["final"] and not c["failed_to_fit"]]
     ow = max(fin, key=lambda c: c["xpsnr_yuv"])
-    rows = [r for r in n.get("results", []) if r["stage"] == "final"]
+    rows = [r for r in (n["results"]["results"] if isinstance(n.get("results"), dict) else n.get("results", [])) if r["stage"] == "final"]
     if not rows:
         print(f"| {w['id']} | {o['locked_wall_s']:.0f} | {n['locked_wall_s']:.0f} | | {ow['label']} | {ow['xpsnr_yuv']:.2f} | FAILED exit {n['exit']} |"); continue
     nw = max(rows, key=lambda r: r["xpsnr_yuv"])

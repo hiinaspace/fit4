@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
 
-from . import ff
+from . import ff, vpxlib
 from .probe import Source
 
 # Audio bitrate reserved when the source has audio (kbps).
@@ -157,6 +157,8 @@ def first_pass_key(
     i = cmd.index("-b:v")
     del cmd[i : i + 2]
     ident = [str(src.path), f"{src.start:.3f}", f"{src.duration:.3f}", *cmd]
+    if cand.codec == "vp9":  # stats made by one libvpx build are never fed to another
+        ident.append(f"libvpx={vpxlib.current().name}")
     return hashlib.sha1("\0".join(ident).encode()).hexdigest()[:16]
 
 
@@ -228,7 +230,7 @@ def run_first_pass(
     vp9_overrides: Mapping[str, str] | None = None,
 ) -> None:
     base = _video_cmd(src, cand, kbps, final, threads, vp9_overrides)
-    ff.run([*base, "-an", "-pass", "1", "-passlogfile", str(prefix), "-f", "null", "-"])
+    ff.run([*base, "-an", "-pass", "1", "-passlogfile", str(prefix), "-f", "null", "-"], env=vpxlib.env_for(cand.codec))
 
 
 def encode_once(
@@ -243,22 +245,35 @@ def encode_once(
     cache: FirstPassCache | None = None,
     vp9_overrides: Mapping[str, str] | None = None,
 ) -> int:
-    """One 2-pass encode at `kbps`. With a cache, pass 1 runs once per first_pass_key and is reused."""
+    """One 2-pass encode at `kbps`. With a cache, pass 1 runs once per first_pass_key and is reused.
+
+    If the fast libvpx fails in auto mode the run switches to stock and this encode restarts from pass 1.
+    """
+
+    def attempt() -> None:
+        if cache is None:
+            prefix = out.with_suffix(".2pass")
+            for p in out.parent.glob(prefix.name + "*"):  # a failed attempt's logs must not reach the retry
+                p.unlink()
+            run_first_pass(src, cand, kbps, prefix, final=final, threads=threads, vp9_overrides=vp9_overrides)
+        else:
+            key = first_pass_key(src, cand, final, threads, vp9_overrides)
+            prefix = cache.get(
+                key,
+                kbps,
+                REUSE_TOLERANCE[cand.codec],
+                lambda p: run_first_pass(src, cand, kbps, p, final=final, threads=threads, vp9_overrides=vp9_overrides),
+            )
+        base = _video_cmd(src, cand, kbps, final, threads, vp9_overrides)
+        mux = ["-movflags", "+faststart"] if cand.codec == "x264" else []
+        ff.run(
+            [*base, *audio_args(cand, src, audio), "-pass", "2", "-passlogfile", str(prefix), *mux, str(out)],
+            env=vpxlib.env_for(cand.codec),
+        )
+
+    vpxlib.guard(cand.codec, attempt)
     if cache is None:
         prefix = out.with_suffix(".2pass")
-        run_first_pass(src, cand, kbps, prefix, final=final, threads=threads, vp9_overrides=vp9_overrides)
-    else:
-        key = first_pass_key(src, cand, final, threads, vp9_overrides)
-        prefix = cache.get(
-            key,
-            kbps,
-            REUSE_TOLERANCE[cand.codec],
-            lambda p: run_first_pass(src, cand, kbps, p, final=final, threads=threads, vp9_overrides=vp9_overrides),
-        )
-    base = _video_cmd(src, cand, kbps, final, threads, vp9_overrides)
-    mux = ["-movflags", "+faststart"] if cand.codec == "x264" else []
-    ff.run([*base, *audio_args(cand, src, audio), "-pass", "2", "-passlogfile", str(prefix), *mux, str(out)])
-    if cache is None:
         for p in out.parent.glob(prefix.name + "*"):
             p.unlink()
     return out.stat().st_size

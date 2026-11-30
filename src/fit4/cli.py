@@ -7,6 +7,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import time
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -22,7 +23,7 @@ from rich.progress import (
     TimeRemainingColumn,
 )
 
-from . import fastprobe, ff, preflight, prune, report
+from . import bench, fastprobe, ff, preflight, prune, report, vpxlib
 from .boards import BOARDS, Board
 from .encode import EXT, FLOOR_FIX, Candidate, FirstPassCache, budget_kbps
 from .layout import available_cpus, plan_layout
@@ -48,6 +49,7 @@ examples:
   fit4 clip.mp4 --limit 10MB             any byte limit (B, KB, KiB, MB, MiB)
   fit4 clip.mp4 --codecs x264 --scales 1,0.667 --fps-divs 1 --finals 1
                                          quick: 2 screens + 1 final
+  fit4 bench [clip.mp4]                  time stock against the faster libvpx on this machine (fit4 bench --help)
 
 time: the default sweep is 16 screening encodes plus 2 slow finals. A 49 s
 1080p60 clip took 12 minutes on 14 cores, three quarters of it in VP9, so
@@ -230,6 +232,13 @@ def build_parser() -> argparse.ArgumentParser:
         "screening), crf = one constant-quality encode each at the CRF the probe predicts, none = trust the probe's "
         "prediction and final-encode its top --finals (default: %(default)s; crf and none need the probe)",
     )
+    ap.add_argument(
+        "--libvpx",
+        choices=vpxlib.MODES,
+        default="auto",
+        help="libvpx for VP9 encodes: auto = the faster build when it is installed and this ffmpeg loads it, else "
+        "the stock one; stock = never use it; fast = require it (default: %(default)s)",
+    )
     ap.add_argument("--no-audio", action="store_true", help="drop the audio track (frees its bits for video)")
     ap.add_argument("--force", action="store_true", help="re-encode even if the source already fits")
     ap.add_argument("--work", type=Path, help="work and report directory; default <input>.fit4.d next to the input")
@@ -359,7 +368,9 @@ def half_rate_check(src, finals, cands, limit, work, layout, audio, cache, margi
     if not vp9 or any(t.cand == vp9[0] for t in finals):
         return finals
     try:
-        scr = run_stage("half-rate check (vp9)", src, vp9, limit, work, final=False, layout=layout, audio=audio, cache=cache)
+        scr = run_stage(
+            "half-rate check (vp9)", src, vp9, limit, work, final=False, layout=layout, audio=audio, cache=cache
+        )
     except RuntimeError:
         return finals
     best = max(t.score.primary for t in finals)
@@ -402,7 +413,9 @@ def floor_try(src, finals, skipped, pf, limit, work, layout, audio, cache):
     if not eligible:
         return finals
     c, ratio = max(eligible, key=lambda t: t[0].height)
-    log(f"floor try: {c.label()} is under the 2x floor rule ({ratio:.2f}x) and taller than the leader; one encode, more if it overshoots by at most {FLOOR_TRY_MAX_OVER:.0%}")
+    log(
+        f"floor try: {c.label()} is under the 2x floor rule ({ratio:.2f}x) and taller than the leader; one encode, more if it overshoots by at most {FLOOR_TRY_MAX_OVER:.0%}"
+    )
     try:
         got = run_finals(
             src, [c], limit, work, budget=layout.budget, audio=audio, low=FINAL_LOW,
@@ -534,6 +547,11 @@ def run(args: argparse.Namespace) -> int:
     if board.max_duration and src.duration > board.max_duration:
         log(f"warning: {src.duration:.0f}s exceeds {board.name}'s reported {board.max_duration:.0f}s max")
     ff.check(codecs, audio and src.has_audio)
+    if "vp9" in codecs:
+        vpxlib.configure(vpxlib.select(args.libvpx), args.libvpx, log)
+        log(vpxlib.describe())
+    else:
+        vpxlib.configure(vpxlib.STOCK, args.libvpx, log)
 
     lowest = min(budget_kbps(src, Candidate(c, src.height, src.fps), limit, audio) for c in codecs)
     if lowest < MIN_VIDEO_KBPS:
@@ -609,7 +627,9 @@ def run(args: argparse.Namespace) -> int:
             fin = pick_finalists(screen, args.finals)
             finals = run_final_stage(src, fin, limit, work, layout.budget, audio, cache)
         if pf is not None and "x264" in codecs and "vp9" in codecs:
-            finals = cross_check_x264(src, finals, cands + skipped, limit, work, layout, audio, cache, args.cross_margin)
+            finals = cross_check_x264(
+                src, finals, cands + skipped, limit, work, layout, audio, cache, args.cross_margin
+            )
         if pf is not None and "x264" in codecs:
             finals = half_rate_check(src, finals, cands + skipped, limit, work, layout, audio, cache)
         if pf is not None and "vp9" in codecs:
@@ -641,7 +661,8 @@ def run(args: argparse.Namespace) -> int:
         for stage, ts in (("screen", screen), ("final", finals))
         for t in ts
     ]
-    (work / "results.json").write_text(json.dumps(results, indent=1))
+    doc = {"vp9_encoder": vpxlib.record() if "vp9" in codecs else None, "results": results}
+    (work / "results.json").write_text(json.dumps(doc, indent=1))
     log(
         f"chose {chosen.cand.label()}: {chosen.enc.size:,} B, XPSNR {chosen.score.xpsnr_yuv:.2f} "
         f"({time.monotonic() - t0:.0f}s total)\n  report: {rpt}"
@@ -651,6 +672,9 @@ def run(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "bench":  # a clip literally named "bench" needs a path: ./bench
+        return bench.main(argv[1:], log)
     args = build_parser().parse_args(argv)
     try:
         return run(args)

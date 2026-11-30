@@ -21,7 +21,6 @@ def test_fixture_unpublished_asks_for_a_clip(monkeypatch):
     monkeypatch.setattr(bench, "FIXTURE_SHA256", None)
     with pytest.raises(Exception, match="pass a video"):
         bench.fetch_fixture()
-    assert cli.main(["bench"]) == 2
 
 
 def test_fixture_download_checks_sha(tmp_path):

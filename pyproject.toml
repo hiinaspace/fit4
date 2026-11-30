@@ -49,6 +49,11 @@ dev = [
 
 [tool.ruff]
 line-length = 120
+# eval/ and cluster/ are one-off measurement scripts kept for the record, not maintained code.
+extend-exclude = ["eval", "cluster"]
 
 [tool.pytest.ini_options]
 markers = ["ffmpeg: runs a real (seconds-long) ffmpeg encode; skipped when ffmpeg lacks the needed features"]
+
+[tool.ty.src]
+exclude = ["eval", "cluster"]

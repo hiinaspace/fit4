@@ -15,12 +15,15 @@ def trial(codec, h, db, fps=60):
 def setup(monkeypatch, screens, finals_out):
     """screens: dB of the screening encodes in call order; finals_out: dB of the finals in call order."""
     calls, scr, fin = [], list(screens), list(finals_out)
+
     def run_stage(name, src, cs, *a, **k):
         calls.append(("screen", cs[0].codec))
         return [trial(cs[0].codec, cs[0].height, scr.pop(0), cs[0].fps)]
+
     def run_final(src, cs, *a):
         calls.append(("final", cs[0].codec))
         return [trial(cs[0].codec, cs[0].height, fin.pop(0), cs[0].fps)]
+
     monkeypatch.setattr(cli, "run_stage", run_stage)
     monkeypatch.setattr(cli, "run_final_stage", run_final)
     monkeypatch.setattr(cli, "log", lambda m: None)
@@ -74,13 +77,16 @@ def test_twin_already_a_final(monkeypatch):
 
 # -- floor try --------------------------------------------------------------------------------
 
+
 def floor(monkeypatch, ratios, got):
     calls = []
     monkeypatch.setattr(prune, "floor_ratio", lambda pf, c, limit, akb: ratios.get(c.height))
     monkeypatch.setattr(cli, "log", lambda m: None)
+
     def run_finals(src, cs, *a, **k):
         calls.append((cs[0].height, k["max_rounds"], k["extra_rounds"], k["width"]))
         return [trial("vp9", cs[0].height, got)] if got else []
+
     monkeypatch.setattr(cli, "run_finals", run_finals)
     return calls
 
@@ -94,7 +100,9 @@ def test_floor_try_tallest_in_band_once(monkeypatch):
     calls = floor(monkeypatch, {1080: 1.88, 900: 1.6, 1440: 1.2, 540: 1.9}, 32.8)
     skipped = [Candidate("vp9", h, Fraction(60)) for h in (1440, 1080, 900, 540)]
     out = fl([trial("vp9", 720, 32.0)], skipped)
-    assert calls == [(1080, cli.FLOOR_TRY_ROUNDS, 0, 1)]  # 1440 is under the 1.5 bound, 540 is not taller than the 720p leader
+    assert calls == [
+        (1080, cli.FLOOR_TRY_ROUNDS, 0, 1)
+    ]  # 1440 is under the 1.5 bound, 540 is not taller than the 720p leader
     assert len(out) == 2 and max(out, key=lambda t: t.score.primary).cand.height == 1080
 
 
@@ -106,7 +114,13 @@ def test_floor_try_overshoot_is_dropped(monkeypatch):
 
 def test_floor_try_needs_vp9_leader_full_rate_and_ratio(monkeypatch):
     calls = floor(monkeypatch, {1080: 1.88, 900: 2.2}, 33.0)
-    sk = [Candidate("vp9", 1080, Fraction(60)), Candidate("vp9", 900, Fraction(60)), Candidate("vp9", 1080, Fraction(30))]
+    sk = [
+        Candidate("vp9", 1080, Fraction(60)),
+        Candidate("vp9", 900, Fraction(60)),
+        Candidate("vp9", 1080, Fraction(30)),
+    ]
     assert len(fl([trial("x264", 720, 32.0)], sk)) == 1
-    assert len(fl([trial("vp9", 720, 32.0)], sk[1:])) == 1  # 2.2 is above the floor rule; the 30 fps one is not full rate
+    assert (
+        len(fl([trial("vp9", 720, 32.0)], sk[1:])) == 1
+    )  # 2.2 is above the floor rule; the 30 fps one is not full rate
     assert calls == []

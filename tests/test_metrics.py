@@ -40,15 +40,17 @@ def test_score_commands_drop_audio(tmp_path, monkeypatch):
 
     def fake(args, *, capture=False):
         seen.append(list(args))
+
         class R:
             stderr = INTERLEAVED
+
         return R()
 
     stats = tmp_path / "x.txt"
     stats.write_text("n: 1 XPSNR y: 30.4 u: 41 v: 42\n")
     monkeypatch.setattr("fit4.metrics.ff.run", fake)
     monkeypatch.setattr("fit4.metrics.norm_filter", lambda s: "null")
-    s = score(Src(), tmp_path / "d.mp4", stats)  # type: ignore[arg-type]
+    s = score(Src(), tmp_path / "d.mp4", stats)  # ty: ignore[invalid-argument-type]
     assert "-an" in seen[0] and seen[0].index("-an") > seen[0].index("-lavfi")
     assert s.xpsnr_y == 30.4737
 
@@ -65,6 +67,6 @@ def test_score_with_source_audio(tmp_path):
         ])  # fmt: skip
         src = probe(clip)
         s = score(src, clip, tmp_path / "x.txt")
-    except Exception as e:  # a stripped ffmpeg build
+    except Exception as e:  # noqa: BLE001 - a stripped ffmpeg build
         pytest.skip(str(e))
     assert s.xpsnr_yuv > 40 or math.isinf(s.xpsnr_yuv)

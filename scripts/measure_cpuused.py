@@ -13,7 +13,13 @@ from fit4 import encode
 from fit4.metrics import score
 from fit4.probe import probe, trim
 
-clip, start, secs, height, kbps = Path(sys.argv[1]), float(sys.argv[2]), float(sys.argv[3]), int(sys.argv[4]), float(sys.argv[5])
+clip, start, secs, height, kbps = (
+    Path(sys.argv[1]),
+    float(sys.argv[2]),
+    float(sys.argv[3]),
+    int(sys.argv[4]),
+    float(sys.argv[5]),
+)
 variants = {}
 for v in sys.argv[6:]:
     name, _, flags = v.partition(":")

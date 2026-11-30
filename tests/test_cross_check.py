@@ -1,3 +1,4 @@
+from fractions import Fraction
 from types import SimpleNamespace as NS
 
 from fit4 import cli
@@ -5,16 +6,20 @@ from fit4.encode import Candidate
 
 
 def trial(codec, h, db):
-    c = Candidate(codec, h, 60)
+    c = Candidate(codec, h, Fraction(60))
     return NS(cand=c, score=NS(primary=db), enc=NS(path=NS(unlink=lambda **k: None)))
 
 
 def setup(monkeypatch, x_screen, x_final):
     calls = []
-    monkeypatch.setattr(cli, "run_stage", lambda name, src, cs, *a, **k: calls.append("screen") or [trial("x264", 720, x_screen)])
-    monkeypatch.setattr(cli, "run_final_stage", lambda src, fin, *a: calls.append("final") or [trial("x264", 720, x_final)])
+    monkeypatch.setattr(
+        cli, "run_stage", lambda name, src, cs, *a, **k: calls.append("screen") or [trial("x264", 720, x_screen)]
+    )
+    monkeypatch.setattr(
+        cli, "run_final_stage", lambda src, fin, *a: calls.append("final") or [trial("x264", 720, x_final)]
+    )
     monkeypatch.setattr(cli, "log", lambda m: None)
-    cands = [Candidate(c, h, 60) for c in ("x264", "vp9") for h in (720, 540)]
+    cands = [Candidate(c, h, Fraction(60)) for c in ("x264", "vp9") for h in (720, 540)]
     return calls, cands
 
 

@@ -31,7 +31,13 @@ def distorted_filter(src: Source) -> str:
 
 
 def reference_filter(src: Source) -> str:
-    return norm_filter(src) + ",setpts=PTS-STARTPTS"
+    chain = norm_filter(src) + ",setpts=PTS-STARTPTS"
+    if ff.setpts_unsets_frame_rate():
+        # FFmpeg 7.1.x: give xpsnr back the frame rate setpts dropped (it reads the reference's rate and would divide
+        # by zero). For a constant-rate source this passes every frame through unchanged, and the scores match 8.0's
+        # exactly; a variable-rate source is resampled to its average rate here, so its scores can differ from 8.0's.
+        chain += f",fps=fps={src.fps}"
+    return chain
 
 
 _NUM = r"(\d+(?:\.\d+)?|inf)"

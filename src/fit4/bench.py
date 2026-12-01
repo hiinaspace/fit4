@@ -202,7 +202,7 @@ def summarize(runs: list[RunResult]) -> dict[str, dict]:
     return out
 
 
-def format_table(summary: dict, quality: dict) -> str:
+def format_table(summary: dict, quality: dict | None) -> str:
     s, f = summary["stock"], summary["fast"]
     rows = [("", "stock", "fast", "change")]
     for label, key in (
@@ -218,6 +218,8 @@ def format_table(summary: dict, quality: dict) -> str:
         ))  # fmt: skip
     rows.append(("output bytes", ",".join(map(str, s["bytes"])), ",".join(map(str, f["bytes"])), ""))
     for k, label in (("frames", "frames decoded"), ("xpsnr_yuv", "XPSNR yuv dB")):
+        if not quality:  # scoring failed; the timings above still stand
+            break
         a, b = quality["stock"][k], quality["fast"][k]
         rows.append((label, f"{a:.2f}" if k == "xpsnr_yuv" else str(a), f"{b:.2f}" if k == "xpsnr_yuv" else str(b), ""))
     w = [max(len(r[i]) for r in rows) for i in range(4)]
@@ -281,7 +283,7 @@ def main(argv: list[str], log: Callable[[str], None]) -> int:
 
 
 def _bench(args: argparse.Namespace, log: Callable[[str], None]) -> int:
-    ff.check(["vp9"], audio=False)
+    ff.check(["vp9"], audio=False, report=False)
     clip = args.clip or fetch_fixture()
     if not clip.is_file():
         raise BadInput(f"{clip}: no such file")
@@ -333,6 +335,12 @@ def _bench(args: argparse.Namespace, log: Callable[[str], None]) -> int:
 
     envs = {"stock": None, "fast": vpxlib.make_env(lib_dir)}
     runs: list[RunResult] = []
+
+    def save(result: str, **extra: object) -> None:
+        # Rewritten after every encode and again before scoring, so a run that dies later still leaves its timings.
+        doc.update(result=result, rounds=[r.to_json() for r in runs], **extra)
+        args.json.write_text(json.dumps(doc, indent=1))
+
     with tempfile.TemporaryDirectory(prefix="fit4-bench-") as td:
         work = Path(td)
         for rnd in range(1, args.rounds + 1):
@@ -346,18 +354,33 @@ def _bench(args: argparse.Namespace, log: Callable[[str], None]) -> int:
                         f"{name} run reported {r.version}, expected {fast_v if name == 'fast' else stock_v}"
                     )
                 runs.append(r)
+                save("partial")
                 if rnd != args.rounds and r.path is not None:  # keep one output per backend, from the last round
                     r.path.unlink(missing_ok=True)
+        summary = summarize(runs)
+        save("unscored", summary=summary)
+        log(f"stock {stock_v}, fast {fast_v}; {height}p {float(fps):g}fps {args.kbps:g} kbps, {args.threads} threads")
         quality: dict[str, dict] = {}
-        for r in runs:
-            if r.round == args.rounds and r.path is not None:
-                sc = metrics.score(src, r.path, work / f"{r.backend}.xpsnr.txt")
-                quality[r.backend] = {"frames": count_frames(r.path), "xpsnr_yuv": round(sc.xpsnr_yuv, 3),
-                                      "xpsnr_y": round(sc.xpsnr_y, 3)}  # fmt: skip
-    summary = summarize(runs)
-    doc.update(result="ok", rounds=[r.to_json() for r in runs], quality=quality, summary=summary)
-    args.json.write_text(json.dumps(doc, indent=1))
-    log(f"stock {stock_v}, fast {fast_v}; {height}p {float(fps):g}fps {args.kbps:g} kbps, {args.threads} threads")
+        try:
+            for r in runs:
+                if r.round == args.rounds and r.path is not None:
+                    sc = metrics.score(src, r.path, work / f"{r.backend}.xpsnr.txt")
+                    quality[r.backend] = {"frames": count_frames(r.path), "xpsnr_yuv": round(sc.xpsnr_yuv, 3),
+                                          "xpsnr_y": round(sc.xpsnr_y, 3)}  # fmt: skip
+        except (subprocess.CalledProcessError, RuntimeError) as e:
+            save("unscored", summary=summary, quality_error=_failure(e))
+            log(format_table(summary, None))
+            log(f"fit4 bench: timings saved, but scoring the outputs failed: {_failure(e)}")
+            log(f"wrote {args.json} (without quality)")
+            return 1
+    save("ok", summary=summary, quality=quality)
     log(format_table(summary, quality))
     log(f"wrote {args.json}")
     return 0
+
+
+def _failure(e: Exception) -> str:
+    if isinstance(e, subprocess.CalledProcessError):
+        tail = (e.stderr or "").strip().splitlines()[-1:] if isinstance(e.stderr, str) else []
+        return f"ffmpeg exit {e.returncode}" + (f": {tail[0]}" if tail else "")
+    return str(e).splitlines()[0]

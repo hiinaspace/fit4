@@ -57,3 +57,10 @@ def test_only_ff_module_spawns_processes():
         p.name for p in src.glob("*.py") if p.name != "ff.py" and re.search(r"""["']ffmpeg["']\s*,""", p.read_text())
     ]
     assert bare == [], "build ffmpeg commands from ff.FFMPEG"
+
+
+def test_bench_needs_no_report_encoder():
+    enc = ff.parse_listing(ENCODERS) - {"libwebp"} | {"libvpx-vp9"}
+    filt = ff.parse_listing(FILTERS) | {"xpsnr"}
+    assert ff.missing_features(enc, filt, ["vp9"], audio=False) == ["libwebp encoder"]
+    assert ff.missing_features(enc, filt, ["vp9"], audio=False, report=False) == []

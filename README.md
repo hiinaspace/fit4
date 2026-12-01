@@ -221,7 +221,10 @@ interleaved, and prints min and median wall and CPU time per pass, output size, 
 If the fast library is absent or your ffmpeg ignores it, it prints `incompatible: <reason>` and your system facts
 and exits 0. It writes `fit4-bench.json` (or `--json PATH`) with the CPU model and AVX flags, core count, kernel,
 ffmpeg and fit4 versions, both encoder version lines, the clip's name and sha256 (no paths) and every round's
-numbers. Please send that file back. Without a clip path it downloads a pinned 31 MB test clip (CC0) into `~/.cache/fit4`.
+numbers. Please send that file back. It is rewritten after every encode, so a run that stops early still leaves
+its timings (`result` is then `partial`, or `unscored` if only the final XPSNR scoring failed). `bench` needs only
+the `libvpx-vp9` encoder and the `xpsnr` filter, not libx264 or libwebp. Without a clip path it downloads a pinned
+31 MB test clip (CC0) into `~/.cache/fit4`.
 
 Measured on one Ryzen 7 9800X3D: `fit4 bench` on the pinned clip took 15.8 s with stock and 7.9 s with fast (both
 passes, wall); a whole default `fit4` run on a 20 s 1080p60 clip took 298 s and 185 s and picked the same variant

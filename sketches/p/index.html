@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Start from the post</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<body>
+<aside id="rail">
+  <div id="cards"></div>
+  <div id="sketch">sketch: waits run at <span id="speeds"></span></div>
+</aside>
+<main>
+  <section id="post">
+    <div id="left">
+      <div id="head">
+        <div id="thumb"><canvas width="320" height="180"></canvas><b id="stamp"></b></div>
+        <textarea id="text" placeholder="Write the post" spellcheck="false" maxlength="240"></textarea>
+      </div>
+      <div id="pair"></div>
+      <div id="verdict">
+        <button class="shot" data-w="draft"><i></i><span></span></button>
+        <button class="shot" data-w="better"><i></i><span></span></button>
+      </div>
+      <div id="state"><span id="line"></span><button id="stop"></button></div>
+      <div id="saves"><button id="save"></button></div>
+    </div>
+    <div id="right">
+      <div id="clip"><div id="vids"></div><img id="cover" alt=""><video id="proxy" muted playsinline preload="auto"></video><b id="tag"></b><button id="here">Start here instead</button></div>
+      <div id="ctl">
+        <button id="play"></button><div id="bar"><em></em><i></i></div><span id="len"></span>
+        <button id="undo">Undo</button><button id="cold">Cold start</button><button id="words">Say it in words</button>
+      </div>
+      <div id="ends">
+        <div class="end" id="start" tabindex="0" role="slider" aria-label="Start"><div class="film"></div><b></b><span>Start</span></div>
+        <div class="end" id="stopat" tabindex="0" role="slider" aria-label="End"><div class="film"></div><b></b><span>End</span></div>
+      </div>
+    </div>
+  </section>
+  <section id="strip"><h2>Pick the roughest you'd accept</h2><div id="bands"></div></section>
+  <section id="moments"><h2>What it's about: <span id="mname"></span></h2><div id="row"></div></section>
+  <section id="say" hidden></section>
+</main>
+<div id="peek" hidden><img alt=""><span></span></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

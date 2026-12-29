@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Watch once</title>
+<link rel="icon" href="data:,"><link rel="stylesheet" href="style.css"><script type="module" src="app.js"></script></head>
+<body>
+<main id="watch">
+  <div id="screen">
+    <video id="master" playsinline preload="auto"></video>
+    <div id="looks"></div>
+    <div id="tag" hidden></div>
+    <button id="bigplay">Watch</button>
+    <div id="after" hidden></div>
+  </div>
+  <div id="ribbon"><div id="film"></div><div id="bands"></div><div id="head"></div></div>
+  <div id="controls">
+    <div class="side">
+      <div class="row"><button id="back">Back 5 s</button><button id="play">Play</button><button id="mute">Mute</button></div>
+      <div class="row seg" id="speeds"></div>
+      <div id="clock"></div>
+    </div>
+    <button id="keep"><b></b><span></span><kbd>Space</kbd><i id="drain"></i></button>
+    <div class="side right">
+      <button id="last" class="tall">Keep the last 10 s<kbd>G</kbd></button>
+      <button id="fresh" class="tall">Start a new post<kbd>N</kbd></button>
+    </div>
+  </div>
+</main>
+<section id="post" hidden></section>
+<aside id="rail">
+  <div id="cards"></div>
+  <div id="foot"><button id="undo" hidden>Undo</button>
+  <div id="sketch">sketch: waits run at <span class="seg" id="rate"></span></div></div>
+</aside>
+</body></html>

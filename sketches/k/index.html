@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Packing table</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<header>
+  <button id="packBtn">Pack it for me</button>
+  <button id="undo" disabled>Undo</button>
+  <div id="sketch">sketch: waits run at 10x <span><button data-x="1">1x</button><button data-x="10" class="on">10x</button><button data-x="60">60x</button></span></div>
+</header>
+<main id="wall" aria-label="Recording"></main>
+<section id="table"></section>
+<section id="pack" hidden></section>
+<div id="peek" hidden><video muted playsinline preload="auto"></video><b></b></div>
+<div id="ghost" hidden></div>
+<div id="player" hidden>
+  <div class="stage">
+    <div class="screen"><video muted playsinline></video></div>
+    <div class="strip"></div>
+    <div class="ctl"><button class="pp">Pause</button><span class="time"></span><span class="which"></span><button class="close">Close</button></div>
+  </div>
+</div>
+<div id="toast" role="status"></div>
+<script type="module" src="app.js"></script>
+</html>

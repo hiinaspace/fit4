@@ -13,9 +13,6 @@ from .layout import Layout, run_weighted
 from .metrics import Score, score
 from .probe import Source
 
-# A VP9 first try further over the limit than this never came back under it (cluster/PREREG-fast4.md).
-HEDGE_MAX_OVER = 0.17
-
 
 @dataclass
 class Trial:
@@ -63,7 +60,7 @@ def run_trials(
 ) -> list[Trial]:
     """Size-fit every candidate into [low, 1] of the limit and score it.
 
-    One in `hedged` has a stand-in running beside it, so it is given up on early.
+    One in `hedged` has a stand-in running beside it, so it gets a single try.
     """
     low, tries = low or (0.975 if final else 0.95), 4 if final else 3
 
@@ -78,10 +75,9 @@ def run_trials(
                 threads=threads,
                 audio=audio,
                 low=low,
-                max_tries=tries,
+                max_tries=1 if c in hedged else tries,
                 cache=cache,
                 floor_fix=None if c in hedged else FLOOR_FIX,
-                abandon_over=HEDGE_MAX_OVER if c in hedged else None,
             )
         except RuntimeError as e:  # one candidate that can't reach the limit shouldn't sink the sweep
             log(f"  {c.label():<18} skipped: {e}")

@@ -5,7 +5,7 @@ the grid never wins, and that three facts say which part does:
 
 - fit: a VP9 height's share of the budget over its CRF-63 bitrate. libvpx's 2-pass mode cannot go below a
   floor near that bitrate. The best VP9 candidate is the tallest one that fits: stepping down a height
-  gained more than 0.22 dB in 1 of 210 cases.
+  gained more than 0.22 dB in 1 of 213 cases.
 - judder: XPSNR of the source against itself at half the frame rate, frames doubled back. No encode at that
   rate can score higher, so half rate is worth encoding only when this is well above the full-rate result.
 - detail: the same for height, needed only when the source is taller than the board allows: a height that
@@ -43,9 +43,10 @@ from .preflight import (
 )
 from .probe import Source
 
-# Of 9 replayed VP9 encodes under 2x, both under 1.4x never got under the limit and 5 of the other 7 did, so
-# in between a height is tried with a lower one beside it. From FIT_SURE up all of them fit.
-FIT_MIN = 1.4
+# Of 10 replayed VP9 heights under 2x, the four under 1.6x all went over on the first try, and one of those came
+# back under on its third. Four of the six from 1.6x to 2x fit at once, so such a height gets one try with a lower
+# one beside it. From FIT_SURE up all 262 fit.
+FIT_MIN = 1.6
 FIT_SURE = 2.0
 # Half the frames get twice the bits each, worth about 3 dB of coding quality. Added to the judder as noise,
 # that beats the full-rate result only when the judder ceiling is 3 dB above it. Half a dB of slack.

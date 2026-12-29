@@ -37,10 +37,10 @@ def test_a_height_that_cannot_fit_is_never_encoded():
 
 def test_a_doubtful_height_gets_a_lower_one_beside_it():
     # The stand-in is the first height that is sure to fit, not merely the next one down.
-    assert list(first_round(fit(1.5, 1.8, 2.5, 4.0), GRID)) == [
+    assert list(first_round(fit(1.7, 1.8, 2.5, 4.0), GRID)) == [
         cand("vp9", 1080), cand("vp9", 720), cand("x264", 720),
     ]  # fmt: skip
-    assert list(first_round(fit(1.0, 1.1, 1.5, 1.9), VP9_ONLY)) == [cand("vp9", 720), cand("vp9", 540)]
+    assert list(first_round(fit(1.0, 1.1, 1.7, 1.9), VP9_ONLY)) == [cand("vp9", 720), cand("vp9", 540)]
 
 
 def test_nothing_fits():

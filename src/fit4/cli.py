@@ -39,16 +39,14 @@ QUICK_LOW = 0.95
 
 EPILOG = """\
 examples:
-  fit4 clip.mp4                          4 MiB, full sweep
+  fit4 clip.mp4                          4 MiB
   fit4 clip.mp4 --limit 10MB             any byte limit (B, KB, KiB, MB, MiB)
-  fit4 clip.mp4 --codecs x264 --scales 1,0.667 --fps-divs 1 --finals 1
-                                         quick: 2 screens + 1 final
+  fit4 clip.mp4 --full-grid              encode every candidate (slow)
   fit4 bench [clip.mp4]                  time stock against the faster libvpx on this machine (fit4 bench --help)
 
-time: the default sweep is 16 screening encodes plus 2 slow finals. A 49 s
-1080p60 clip took 12 minutes on 14 cores, three quarters of it in VP9, so
---codecs x264 is the biggest saving. Cost scales with clip length and with
---codecs x --scales x --fps-divs.
+time: a few seconds of measuring, then two or three full encodes, usually a few
+minutes in all. It grows with clip length and frame rate. --full-grid encodes
+all 16 candidates and takes several times longer.
 
 exit codes: 0 done (or nothing to do), 1 an encode failed or nothing fit,
 2 bad arguments or unusable input, 3 ffmpeg missing or lacking a feature,

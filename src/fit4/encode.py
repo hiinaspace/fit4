@@ -311,15 +311,13 @@ def encode_to_size(
     max_tries: int,
     cache: FirstPassCache | None = None,
     floor_fix: Mapping[str, str] | None = FLOOR_FIX,
-    abandon_over: float | None = None,
 ) -> EncodeResult:
     """2-pass encode, then rescale bitrate until size lands in [low*limit, limit].
 
     libvpx 2-pass VBR missed its target by -12%/+4% on swarm-4-hand, so a
     single bitrate-arithmetic pass is not enough. A VP9 candidate that stays
     over the limit (or whose size stops following the bitrate) gets one more
-    ladder of 2 tries with `floor_fix` flags before it is given up on. With
-    `abandon_over`, a first try more than that share over the limit ends it.
+    ladder of 2 tries with `floor_fix` flags before it is given up on.
     """
     kbps0 = budget_kbps(src, cand, limit, audio)
     tag = "final" if final else "screen"
@@ -346,8 +344,6 @@ def encode_to_size(
                 best = (kbps, size, path)
             if low * limit <= size <= limit:
                 return True
-            if abandon_over is not None and len(mine) == 1 and size > limit * (1 + abandon_over):
-                return False
             if detect_floor and len(mine) >= 2 and stalled(mine[-2], mine[-1], limit):
                 return False
             # Video bits scale ~linearly with requested bitrate; aim at the middle.

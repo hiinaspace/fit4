@@ -36,12 +36,12 @@ then just `fit4 clip.mp4`.
 
 ### Example
 
-A 49 s 1080p60 screen recording (25.7 MB) under the default 4 MiB. Full
+A 49 s 1080p60 screen recording (25.7 MB) under the default 4 MiB, here with `--full-grid`. Full
 resolution and frame rate won here; on busier footage a lower height or frame
 rate often does. The screenshot above is this run's report.
 
 ```
-$ fit4 live1.mp4
+$ fit4 live1.mp4 --full-grid
 live1.mp4: 1920x1080 60fps 48.8s 25.7MB; limit 4,194,304 B → 687 kbps total
 screening 16 candidates (4 at a time, fast presets)
   x264-900p30         4.158 MB    673 kbps  XPSNR 37.468  SSIM 0.9798  (19s, 1 tries)
@@ -76,67 +76,36 @@ If you only lack one encoder, `--codecs x264` or `--codecs vp9` skips the other.
 
 ## How long it takes
 
-By default fit4 does not screen the whole grid. A 30-40 s probe (below) predicts
-every candidate's quality at the size limit, and only the best one or two (VP9 at
-the source frame rate, almost always) get a full size-fitted encode. On the
-eval windows (14-30 s of 1080p60 gameplay) that took 18-50% (32% overall) of the time the old
-sweep needed (full grid, then finals), for the same XPSNR (never more than 0.00 dB lower) (see
-`eval/README.md`). libvpx is still the slow part: one 2-pass VP9 encode of 20 s
-of 1080p60 takes about 90 s on 4 threads.
+fit4 measures the clip for a few seconds, then runs two or three full encodes instead of the whole grid.
+TIMING_PLACEHOLDER
 
 | flag | default | effect |
 |---|---|---|
-| `--screen MODE` | `none` | what ranks the probe's survivors before the finals: `none` trusts the probe's prediction; `crf` runs one constant-quality encode per survivor at the CRF the probe predicts (about a third of a 2-pass screen's time; its top-3 order matched the 2-pass screen on 5 of 5 tune windows); `2pass` is the old size-fitted 2-pass screen |
-| `--finals N` | `2` | most finals. The best-predicted candidate always gets one; a second only if it is predicted within `--finals-margin` of it |
-| `--finals-margin DB` | `0.5` | see above |
-| `--full-grid` | off | skip the probe and screen every candidate with 2-pass encodes, then final the best (the old behaviour; clips under 10 s do this anyway) |
-| `--prune-margin DB` | `1.5` | with `--screen 2pass`/`crf`: screen candidates predicted within this many dB of the best |
-| `--prune-keep N` | `4` | ...but always at least the best N predicted |
-| `--probe-reel NxS` | `2x2` | probe sample: N slices of S seconds. `3x2` predicts a little better (mean error 0.23 dB against 0.43) for about 30% more probe time |
-| `--probe-only` | off | run the probe, write `probe.json` and `prune.json` into the work directory, stop |
+| `--full-grid` | off | encode every codec, height and frame rate, then the leaders again as finals |
 | `--codecs x264` | `x264,vp9` | restrict codecs |
-| `--fps-divs 1` | `1,2` | skip half-frame-rate candidates |
+| `--fps-divs 1` | `1,2` | never consider half the frame rate |
 | `--scales 1,0.667` | `1,0.833,0.667,0.5` | fewer heights |
-| `--jobs N` | CPU budget | most encodes at once with `--screen 2pass` |
-| `--flat-layout` | off | the old scheduling: `--jobs` (default 4) equal workers sharing the CPUs evenly |
+| `--finals N`, `--jobs N`, `--flat-layout` | `2`, CPU budget, off | with `--full-grid`: finals, most encodes at once, old scheduling |
 
-### Pre-flight probe and pruning
+### What it encodes, and why
 
-Clips of 10 s or more first get a probe: a 4 s sample reel (two 2 s slices
-spread over the clip) encoded at three CRFs per geometry with fast settings and
-scored with XPSNR, plus a per-second cost timeline from one cheap x264 encode.
-From these fit4 predicts each candidate's XPSNR at the limit. It works in stages
-and only spends encodes where they can change the outcome:
+Replaying 69 full-grid runs showed that most of the grid never wins (`eval/policy/replay.py`). What is left to
+decide, fit4 measures (`src/fit4/plan.py`; the figures land in `plan.json`):
 
-1. VP9 at every height at the source frame rate, one CRF-63 point each. That
-   point's bitrate is libvpx's floor: a VP9 candidate whose budget is under 2x of
-   it is dropped outright (libvpx 2-pass cannot get under the limit there; on the
-   tune windows the infeasible ones sat at 1.45-1.88x and the feasible ones at
-   2.16x and above). One x264 geometry (the middle height) is probed as a pilot.
-2. Two more points for each feasible VP9 geometry and for the pilot.
-3. The other x264 heights only if the pilot is within 0.5 dB of the best VP9.
-   Half-frame-rate VP9 only if an estimate from the reel's judder score (the reel
-   against itself at half the rate, frame-doubled) says it could reach the best
-   full-rate VP9. Everything not probed is logged with the reason.
+1. **Which height VP9 can reach.** libvpx cannot go below a bitrate floor, so a tall frame may never get under the
+   limit. A 4 s sample encoded at VP9's lowest quality gives each height's floor. fit4 encodes the tallest height
+   whose budget is at least 2x that; between 1.6x and 2x the outcome is open, so it gets one try and a lower height runs beside it.
+2. **x264 or VP9.** No cheap measurement settled this, so x264 is encoded at the same height at the same time. It
+   mostly uses threads libvpx leaves idle.
+3. **Half the frame rate.** Scoring the source against itself with every second frame dropped gives the best score
+   any half-rate encode could reach. Only when that is 2.5 dB above the finished encodes (doubled frames, or a
+   budget so tight that judder is the smaller error) are half-rate versions encoded too.
 
-Every candidate's decision is written to `prune.json` (the log lists the
-survivors). When the budget is above the best point the probe measured (easy
-content), a prediction is capped at +0.5 dB past that point and marked "at
-ceiling": a lower-frame-rate VP9 is then not ruled out against it, and the best
-candidate at another frame rate gets a final too. If no final gets under the
-limit, VP9 finalists are retried with `-cpu-used 2`, which lowers libvpx's
-bitrate floor on noisy footage (about 3x slower on 1080p; it rescued a
-candidate worth +0.45 dB in one window at the price of 15 minutes); if that
-fails too, with `--screen none` the rest of the grid is screened and the best
-of it final-encoded.
+With `--codecs x264` there is no floor to measure, so the sample is encoded at three qualities per height and the
+best predicted height is encoded, plus the second if it is within 0.5 dB.
 
-### Finals
-
-A final is a 2-pass encode fitted into 97-100% of the limit. Instead of retrying
-one bitrate after another, fit4 runs a few bitrates of each finalist side by
-side (the budget bitrate and +2% for two finalists; three for one) and keeps the
-largest one under the limit; a second round only if none landed in the band. The
-first pass is shared between them.
+If the measurement fails or nothing fits, fit4 falls back to the full grid. An encode counts as done from 95% of the
+limit up; one that lands over it, or lower, is corrected and rerun.
 
 ## What the report shows
 
@@ -146,26 +115,20 @@ first pass is shared between them.
 - **A/B flicker viewer** at the worst frame of each third of the clip: keys
   `1`–`9` pick the source or a candidate, `space` flips between the last two,
   `z` cycles fit / 1:1 / 2×, arrows change frame.
-- The final videos, and the full screening table. `results.json` holds the numbers.
+- The final videos, and with `--full-grid` the screening table. `results.json` holds the numbers.
 
 ## How it works
 
 1. Probe the source and normalize to limited-range bt709 yuv420p (full-range
    `yuvj420p` game and phone captures are the usual offenders).
-2. **Pre-flight probe** (clips of 10 s or more): predict every candidate's XPSNR
-   at the limit from a short sample, and drop the ones that cannot win or cannot
-   fit (above).
-3. **Rank** the survivors. By default the prediction itself ranks them
-   (`--screen none`); `--screen crf` encodes each once at constant quality and
-   moves the measured point to the budget along the probe's slope; `--screen
-   2pass` 2-pass encodes each at the size budget, then re-encodes with a
-   corrected bitrate until it lands in 95-100% of the limit (libvpx misses its
-   target by ±10%), so candidates are compared at equal bytes.
-4. **Final** encodes of the best one or two (x264 at `veryslow`, VP9 as in the
-   screen), fitted into 97-100% of the limit, **scored** at the source's display
-   size and frame rate: XPSNR (reported as (4Y+U+V)/6) and SSIM. Candidates are
-   upscaled (bicubic) and frame-duplicated first, so low-resolution and
-   low-frame-rate ones pay for what a viewer would see. The higher scorer wins.
+2. **Measure** what decides the sweep and pick the encodes worth running (above).
+3. **Encode** them (x264 at `veryslow`, VP9 2-pass at `-cpu-used 3`), correcting the bitrate until each lands in
+   95-100% of the limit.
+4. **Score** each at the source's display size and frame rate: XPSNR (reported as (4Y+U+V)/6) and SSIM.
+   Candidates are upscaled (bicubic) and frame-duplicated first, so low-resolution and low-frame-rate ones pay for
+   what a viewer would see. The higher scorer wins.
+
+`--full-grid` replaces steps 2 and 3 with a fast size-fitted encode of every candidate, then finals of the best.
 
 Keyframes are spaced about 20 s apart, which suits screen recordings and game
 captures with mostly static backgrounds.

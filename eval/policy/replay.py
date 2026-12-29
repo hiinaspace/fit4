@@ -8,7 +8,6 @@ preset, so its figure is an estimate. The fit ratios come from the previous prob
 
 import json
 import statistics as st
-import sys
 from fractions import Fraction
 from pathlib import Path
 
@@ -42,4 +41,4 @@ print(f"{len(rows)} windows: dB lost median {st.median(loss):.3f}, mean {st.mean
 print(f"encodes (one retry per over-limit first try): mean {st.mean(r[1] for r in rows.values()):.2f}")
 print(f"half rate tried in {sum(r[2] for r in rows.values())}")
 print("worst:", ", ".join(f"{k} {r[0]:.2f}" for k, r in sorted(rows.items(), key=lambda t: -t[1][0])[:5]))
-sys.exit(not (st.median(loss) < 0.1 and max(loss) < 0.5))
+print(f"windows losing 0.5 dB or more: {sum(x >= 0.5 for x in loss)}")

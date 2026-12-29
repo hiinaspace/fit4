@@ -228,6 +228,11 @@ def timeline(src: Source, work: Path, threads: int) -> list[float]:
          "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", str(TIMELINE_CRF),
          "-g", str(round(float(src.fps) * GOP_SECONDS)), "-threads", str(threads), str(out)],
     )  # fmt: skip
+    return per_second(src, out)
+
+
+def per_second(src: Source, out: Path) -> list[float]:
+    """Mean inter-frame packet size for each second of an encode of `src`."""
     n = max(1, math.ceil(src.duration))
     sums, counts = [0.0] * n, [0] * n
     for size, key, t in packets(out):
@@ -284,7 +289,8 @@ def crf_args(cand: Candidate, src: Source, crf: int, threads: int) -> list[str]:
     return args[:i] + ["-b:v", "0", "-crf", str(crf)] + args[i + 2 :]
 
 
-def encode_point(reel: Source, cand: Candidate, crf: int, work: Path, threads: int) -> Point:
+def encode_point(reel: Source, cand: Candidate, crf: int, work: Path, threads: int, *, scored: bool = True) -> Point:
+    """One constant-quality encode of the reel; without `scored` only its size is measured (XPSNR and SSIM read 0)."""
     ext = "mp4" if cand.codec == "x264" else "webm"
     out = work / f"{cand.label()}.crf{crf}.{ext}"
     vf = norm_filter(reel, cand.height, cand.fps)
@@ -294,10 +300,10 @@ def encode_point(reel: Source, cand: Candidate, crf: int, work: Path, threads: i
     ]  # fmt: skip
     vpxlib.guard(cand.codec, lambda: ff.run(cmd, env=vpxlib.env_for(cand.codec)))
     key, inter = key_inter(out)
-    sc = score(reel, out, out.with_suffix(".xpsnr.txt"))
+    sc = score(reel, out, out.with_suffix(".xpsnr.txt")) if scored else None
     out.unlink()
     out.with_suffix(".xpsnr.txt").unlink(missing_ok=True)
-    return Point(crf, key, inter, sc.xpsnr_yuv, sc.ssim_y)
+    return Point(crf, key, inter, sc.xpsnr_yuv if sc else 0.0, sc.ssim_y if sc else 0.0)
 
 
 def run_probe(

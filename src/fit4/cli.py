@@ -23,38 +23,30 @@ from rich.progress import (
     TimeRemainingColumn,
 )
 
-from . import bench, fastprobe, ff, preflight, prune, report, vpxlib
+from . import bench, ff, plan, report, vpxlib
 from .boards import BOARDS, Board
-from .encode import EXT, FLOOR_FIX, Candidate, FirstPassCache, budget_kbps
-from .layout import available_cpus, plan_layout
+from .encode import EXT, Candidate, FirstPassCache, budget_kbps
+from .layout import Layout, available_cpus, plan_layout
 from .probe import BadInput, Source, probe, trim
-from .search import Trial, grid, hedge_finals, pick_by_prediction, pick_finalists, run_finals, run_onepass, run_trials
+from .search import Trial, grid, pick_finalists, run_trials
 
 # Exit codes (also in --help and the README).
 OK, FAILED, USAGE, NO_FFMPEG, INTERRUPTED = 0, 1, 2, 3, 130
-# Shorter clips screen the whole grid: the probe would cost about as much as it saves.
-PROBE_MIN_SECONDS = 10.0
 # Below this video bitrate neither encoder produces anything watchable.
 MIN_VIDEO_KBPS = 30
-# Finals land in [FINAL_LOW * limit, limit] within FINAL_ROUNDS rounds of side-by-side 2-pass encodes.
-FINAL_LOW = 0.97
-FINAL_ROUNDS = 3
-
-SCREEN_MODES = ("2pass", "crf", "none")
-DEFAULT_SCREEN = "none"
+# The quick sweep accepts a first try from here up: a retry doubles the wait and gains under 0.2 dB.
+QUICK_LOW = 0.95
 
 EPILOG = """\
 examples:
-  fit4 clip.mp4                          4 MiB, full sweep
+  fit4 clip.mp4                          4 MiB
   fit4 clip.mp4 --limit 10MB             any byte limit (B, KB, KiB, MB, MiB)
-  fit4 clip.mp4 --codecs x264 --scales 1,0.667 --fps-divs 1 --finals 1
-                                         quick: 2 screens + 1 final
+  fit4 clip.mp4 --full-grid              encode every candidate (slow)
   fit4 bench [clip.mp4]                  time stock against the faster libvpx on this machine (fit4 bench --help)
 
-time: the default sweep is 16 screening encodes plus 2 slow finals. A 49 s
-1080p60 clip took 12 minutes on 14 cores, three quarters of it in VP9, so
---codecs x264 is the biggest saving. Cost scales with clip length and with
---codecs x --scales x --fps-divs.
+time: a few seconds of measuring, then two or three full encodes, usually a few
+minutes in all. It grows with clip length and frame rate. --full-grid encodes
+all 16 candidates and takes several times longer.
 
 exit codes: 0 done (or nothing to do), 1 an encode failed or nothing fit,
 2 bad arguments or unusable input, 3 ffmpeg missing or lacking a feature,
@@ -162,33 +154,20 @@ def build_parser() -> argparse.ArgumentParser:
         "--fps-divs", type=parse_divs, default="1,2", help="frame rate divisors to screen (default: %(default)s)"
     )
     ap.add_argument(
-        "--finals", type=positive, default=2, help="slow-preset encodes of the leaders (default: %(default)s)"
-    )
-    ap.add_argument(
-        "--finals-margin",
-        type=float,
-        default=0.5,
-        metavar="DB",
-        help="with --screen none or crf, a second final (up to --finals) only when it is predicted within this many "
-        "dB of the best (default: %(default)s)",
-    )
-    ap.add_argument(
-        "--cross-margin",
-        type=float,
-        default=CROSS_CHECK_DB,
-        metavar="DB",
-        help="when a VP9 final leads, screen x264 at the same height and frame rate and give it a final too if its "
-        "screening score is within this many dB of the VP9 final (negative: off; default: %(default)s)",
+        "--finals",
+        type=positive,
+        default=2,
+        help="with --full-grid: slow-preset encodes of the leaders (default: %(default)s)",
     )
     ap.add_argument(
         "--jobs",
         type=positive,
-        help="most encodes at once (default: as many as the CPU budget allows; with --flat-layout, 4)",
+        help="with --full-grid: most encodes at once (default: as many as the CPU budget allows; with --flat-layout, 4)",
     )
     ap.add_argument(
         "--flat-layout",
         action="store_true",
-        help="old scheduling: --jobs equal workers sharing the CPUs evenly, instead of VP9 jobs of 4 threads side by side",
+        help="with --full-grid, old scheduling: --jobs equal workers sharing the CPUs evenly, instead of VP9 jobs of 4 threads side by side",
     )
     ap.add_argument("--start", type=parse_time, default=0.0, help="trim: start here (seconds, M:SS or H:MM:SS)")
     ap.add_argument("--duration", type=parse_time, help="trim: encode only this much from --start (e.g. 51)")
@@ -196,41 +175,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument(
         "--full-grid",
         action="store_true",
-        help="screen every candidate: skip the pre-flight probe and its pruning (the old behaviour)",
-    )
-    ap.add_argument(
-        "--prune-margin",
-        type=float,
-        default=prune.DEFAULT_MARGIN_DB,
-        metavar="DB",
-        help="screen candidates the probe predicts within this many dB of the best (default: %(default)s)",
-    )
-    ap.add_argument(
-        "--prune-keep",
-        type=positive,
-        default=prune.DEFAULT_MIN_KEEP,
-        metavar="N",
-        help="but always screen at least the best N predicted (default: %(default)s)",
-    )
-    ap.add_argument(
-        "--probe-reel",
-        type=parse_reel,
-        default=fastprobe.DEFAULT_REEL,
-        metavar="NxS",
-        help="probe sample: N slices of S seconds each (default: %(default)s)",
-    )
-    ap.add_argument(
-        "--probe-only",
-        action="store_true",
-        help="run the pre-flight probe, write probe.json and the pruning decisions to the work directory, and stop",
-    )
-    ap.add_argument(
-        "--screen",
-        choices=SCREEN_MODES,
-        default=DEFAULT_SCREEN,
-        help="how the probe's survivors are ranked before the finals: 2pass = size-fitted 2-pass encodes (the old "
-        "screening), crf = one constant-quality encode each at the CRF the probe predicts, none = trust the probe's "
-        "prediction and final-encode its top --finals (default: %(default)s; crf and none need the probe)",
+        help="encode every codec, height and frame rate, then the leaders again as finals (about 7x slower)",
     )
     ap.add_argument(
         "--libvpx",
@@ -269,172 +214,6 @@ def run_stage(name: str, src, cands, limit, work, **kw):
         return run_trials(src, cands, limit, work, log=log, on_done=lambda: prog.advance(task), **kw)
 
 
-def run_final_stage(src, fin, limit, work, budget, audio, cache):
-    """Size-fit the finalists; if none gets under the limit, retry with libvpx's floor-lowering flags (slow)."""
-    prog = Progress(
-        TextColumn("{task.description}"), BarColumn(), MofNCompleteColumn(), TimeElapsedColumn(), console=CONSOLE,
-        transient=True,
-    )  # fmt: skip
-
-    def fit(cs, overrides=None):
-        task = prog.add_task("final encodes", total=len(cs))
-        return run_finals(
-            src, cs, limit, work, budget=budget, audio=audio, low=FINAL_LOW, max_rounds=FINAL_ROUNDS, log=log,
-            cache=cache, overrides=overrides, on_done=lambda: prog.advance(task),
-        )  # fmt: skip
-
-    with prog:
-        finals = fit(fin)
-        if not finals and any(c.codec == "vp9" for c in fin):
-            log("no final fit; retrying VP9 with cpu-used 2 (slower)")
-            finals = fit([c for c in fin if c.codec == "vp9"], FLOOR_FIX)
-    if not finals:
-        raise RuntimeError("no final encode got under the size limit; try a larger --limit or a shorter clip")
-    return finals
-
-
-CROSS_CHECK_DB = 0.5  # x264's slow final gains 0.0-1.7 dB over its screening encode, VP9's about 0
-
-
-def cross_check_x264(src, finals, cands, limit, work, layout, audio, cache, margin):
-    """The probe cannot rank x264 against VP9 at one geometry within a dB (x264's slow final gains far more over
-    its fast encode than VP9's does), so when a VP9 final leads, measure x264 at that height and frame rate:
-    one screening encode, and a final only if the screening score is within `margin` dB of the VP9 final."""
-    lead = max(finals, key=lambda t: t.score.primary)
-    if lead.cand.codec != "vp9" or margin < 0:
-        return finals
-    twin = [
-        c for c in cands
-        if c.codec == "x264" and c.height == lead.cand.height and abs(float(c.fps) - float(lead.cand.fps)) < 1e-3
-    ]  # fmt: skip
-    if not twin or any(t.cand == twin[0] for t in finals):
-        return finals
-    try:
-        scr = run_stage("cross-check", src, twin, limit, work, final=False, layout=layout, audio=audio, cache=cache)
-    except RuntimeError:
-        return finals
-    if not scr:
-        return finals
-    gap = scr[0].score.primary - lead.score.primary
-    scr[0].enc.path.unlink(missing_ok=True)
-    log(f"cross-check: {twin[0].label()} screens {gap:+.2f} dB against {lead.cand.label()}'s final")
-    if gap < -margin:
-        return finals
-    try:
-        return [*finals, *run_final_stage(src, twin, limit, work, layout.budget, audio, cache)]
-    except RuntimeError:
-        return finals
-
-
-# Half the source frame rate: x264 screens at the leader's height; a final if within HALF_MARGIN_DB of the leader's
-# final, and only then VP9 as well (within HALF_VP9_MARGIN_DB of the best final). See cluster/PREREG-fast3.md.
-HALF_MARGIN_DB = 0.5
-HALF_VP9_MARGIN_DB = 0.1
-
-
-def _half_twin(cands, codec, lead, src_fps):
-    return [
-        c for c in cands
-        if c.codec == codec and c.height == lead.cand.height and abs(float(c.fps) - src_fps / 2) < 1e-3
-    ]  # fmt: skip
-
-
-def half_rate_check(src, finals, cands, limit, work, layout, audio, cache, margin=HALF_MARGIN_DB):
-    """The probe never looks at x264 below the source frame rate, and the grid's half-rate row only reaches a final
-    through it. When the leader runs at full rate, screen x264 at half the source rate at the leader's height (one
-    screening encode); a score within `margin` dB of the leader's final earns it a final, and then VP9 at the same
-    geometry gets the same chance within HALF_VP9_MARGIN_DB."""
-    lead = max(finals, key=lambda t: t.score.primary)
-    fps = float(src.fps)
-    if margin < 0 or float(lead.cand.fps) < 0.75 * fps or fps / 2 < 10:
-        return finals
-    twin = _half_twin(cands, "x264", lead, fps)
-    if not twin or any(t.cand == twin[0] for t in finals):
-        return finals
-    try:
-        scr = run_stage("half-rate check", src, twin, limit, work, final=False, layout=layout, audio=audio, cache=cache)
-    except RuntimeError:
-        return finals
-    gap = scr[0].score.primary - lead.score.primary
-    scr[0].enc.path.unlink(missing_ok=True)
-    log(f"half-rate check: {twin[0].label()} screens {gap:+.2f} dB against {lead.cand.label()}'s final")
-    if gap < -margin:
-        return finals
-    try:
-        finals = [*finals, *run_final_stage(src, twin, limit, work, layout.budget, audio, cache)]
-    except RuntimeError:
-        pass
-    vp9 = _half_twin(cands, "vp9", lead, fps)
-    if not vp9 or any(t.cand == vp9[0] for t in finals):
-        return finals
-    try:
-        scr = run_stage(
-            "half-rate check (vp9)", src, vp9, limit, work, final=False, layout=layout, audio=audio, cache=cache
-        )
-    except RuntimeError:
-        return finals
-    best = max(t.score.primary for t in finals)
-    scr[0].enc.path.unlink(missing_ok=True)
-    log(f"half-rate check: {vp9[0].label()} screens {scr[0].score.primary - best:+.2f} dB against the best final")
-    if scr[0].score.primary < best - HALF_VP9_MARGIN_DB:
-        return finals
-    try:
-        return [*finals, *run_final_stage(src, vp9, limit, work, layout.budget, audio, cache)]
-    except RuntimeError:
-        return finals
-
-
-# A VP9 geometry the floor rule pruned (budget under 2x its CRF-63 bitrate) whose ratio is at least this still
-# fit in the data behind PREREG-fast3.md (1.83 and 1.88 fit, 1.88 and lower did not): one try when VP9 leads.
-FLOOR_TRY_MIN_RATIO = 1.5
-# After that first encode, the normal correction rounds follow only when it overshot by at most this share of the
-# limit (PREREG-fast4.md: d02's 1080p overshot by 16.3 % and fit on try 3; the lowest hopeless one was 17.2 %).
-FLOOR_TRY_MAX_OVER = 0.17
-FLOOR_TRY_ROUNDS = 3
-
-
-def floor_try(src, finals, skipped, pf, limit, work, layout, audio, cache):
-    """When a VP9 final leads, the tallest floor-pruned full-rate VP9 geometry taller than the leader's gets one
-    final-preset encode at the budget bitrate; it joins the finals if that fits, is corrected for up to
-    FLOOR_TRY_ROUNDS rounds if it overshot by at most FLOOR_TRY_MAX_OVER, and is dropped if it overshot more."""
-    lead = max(finals, key=lambda t: t.score.primary)
-    if lead.cand.codec != "vp9":
-        return finals
-    akb = preflight.audio_kbps_for(src, audio).get("vp9", 0.0)
-    eligible = []
-    for c in skipped:
-        if c.codec != "vp9" or c.height <= lead.cand.height or float(c.fps) < 0.75 * float(src.fps):
-            continue
-        if any(t.cand == c for t in finals):
-            continue
-        ratio = prune.floor_ratio(pf, c, limit, akb)
-        if ratio is not None and FLOOR_TRY_MIN_RATIO <= ratio < preflight.VP9_FLOOR:
-            eligible.append((c, ratio))
-    if not eligible:
-        return finals
-    c, ratio = max(eligible, key=lambda t: t[0].height)
-    log(
-        f"floor try: {c.label()} is under the 2x floor rule ({ratio:.2f}x) and taller than the leader; one encode, more if it overshoots by at most {FLOOR_TRY_MAX_OVER:.0%}"
-    )
-    try:
-        got = run_finals(
-            src, [c], limit, work, budget=layout.budget, audio=audio, low=FINAL_LOW,
-            max_rounds=FLOOR_TRY_ROUNDS, extra_rounds=0, width=1, log=log, cache=cache, abandon_over=FLOOR_TRY_MAX_OVER,
-        )  # fmt: skip
-    except RuntimeError:
-        return finals
-    return [*finals, *got]
-
-
-def run_onepass_stage(src, cands, limit, work, pf, **kw):
-    with Progress(
-        TextColumn("{task.description}"), BarColumn(), MofNCompleteColumn(), TimeElapsedColumn(), console=CONSOLE,
-        transient=True,
-    ) as prog:  # fmt: skip
-        task = prog.add_task("screening (1 pass)", total=len(cands))
-        return run_onepass(src, cands, limit, work, pf, log=log, on_done=lambda: prog.advance(task), **kw)
-
-
 def already_fits(src: Source, board: Board, limit: int, audio: bool) -> bool:
     """True when the source could be uploaded as-is: under the limit, in a format the target takes."""
     if src.size > limit or max(src.width, src.height) > board.max_dim:
@@ -462,65 +241,66 @@ def codecs_for(args: argparse.Namespace, board: Board) -> list[str]:
     return codecs
 
 
-def preflight_prune(
-    src: Source, cands: list[Candidate], limit: int, work: Path, layout, audio: bool, args: argparse.Namespace
-) -> tuple[list[Candidate], list[Candidate], preflight.Probe | None, dict[str, float], set[str]]:
-    """Run the fast probe and split the grid into (screen these, skipped, the probe). Falls back to the full grid on failure."""
-    t0 = time.monotonic()
-    audio_kbps = preflight.audio_kbps_for(src, audio)
+def quick_sweep(src: Source, cands: list[Candidate], limit: int, work: Path, audio: bool, cache) -> list[Trial]:
+    """Encode only what plan.py says can win. Empty if the measurements fail or nothing fits: sweep the grid then."""
+    cpus = available_cpus()
     try:
         with Progress(
             SpinnerColumn(), TextColumn("{task.description}"), TimeElapsedColumn(), console=CONSOLE, transient=True
         ) as prog:
-            task = prog.add_task("probing the clip", total=None)
-            fp = fastprobe.run_fast_probe(
-                src,
-                cands,
-                limit,
-                work / "probe",
-                layout,
-                audio_kbps=audio_kbps,
-                n_slices=args.probe_reel[0],
-                slice_len=args.probe_reel[1],
-                log=log,
-                on_stage=lambda name: prog.update(task, description=f"probing the clip (done: {name})"),
-            )
+            prog.add_task("measuring the clip", total=None)
+            facts = plan.measure(src, cands, limit, audio, work / "probe", cpus)
     except (subprocess.CalledProcessError, RuntimeError) as e:
-        log(f"probe failed ({e}); screening the full grid")
-        return cands, [], None, {}, set()
-    (work / "probe.json").write_text(fp.probe.to_json())
-    decisions = prune.decide(
-        fp.probe, cands, limit, audio_kbps=audio_kbps, offsets=fastprobe.OFFSET_DB,
-        margin=args.prune_margin, min_keep=args.prune_keep, unprobed=fp.unprobed,
-    )  # fmt: skip
-    kept = [d.cand for d in decisions if d.keep]
-    log(f"probe: {time.monotonic() - t0:.0f}s; {len(kept)} of {len(cands)} candidates still in the running")
-    for d in sorted(decisions, key=lambda d: (not d.keep, -(d.predicted or -1e9))):
-        if d.keep:
-            log("  " + d.line())
-    if len(kept) < len(cands):
-        log(f"  {len(cands) - len(kept)} ruled out (reasons in {work / 'prune.json'})")
-    (work / "prune.json").write_text(
-        json.dumps(
-            [
-                {
-                    "label": d.cand.label(),
-                    "keep": d.keep,
-                    "reason": d.reason,
-                    "predicted": d.predicted,
-                    "ceiling": d.ceiling,
-                }
-                for d in decisions
-            ],
-            indent=1,
-        )
-    )
-    if not kept:
-        log("probe kept nothing; screening the full grid")
-        return cands, [], None, {}, set()
-    pred = {d.cand.label(): d.predicted for d in decisions if d.predicted is not None}
-    ceiling = {d.cand.label() for d in decisions if d.ceiling}
-    return kept, [d.cand for d in decisions if not d.keep], fp.probe, pred, ceiling
+        log(f"measuring the clip failed ({e}); sweeping the full grid")
+        return []
+    chosen: dict[str, str] = {}
+
+    def encode(name: str, picks: dict[Candidate, str], hedged: frozenset[Candidate] = frozenset()) -> list[Trial]:
+        for c, why in picks.items():
+            log(f"  {c.label():<18} {why}")
+            chosen[c.label()] = why
+        (work / "plan.json").write_text(json.dumps({"facts": facts.to_dict(), "encoded": chosen}, indent=1))
+        # All at once, each with half the CPUs: libvpx leaves many of its threads idle, x264 fills them.
+        th = max(2, min(8, cpus // 2))
+        each = dict.fromkeys(EXT, th)
+        try:
+            return run_stage(
+                name, src, list(picks), limit, work, final=True, layout=Layout(th * len(picks), len(picks), each, each),
+                audio=audio, cache=cache, low=QUICK_LOW, hedged=hedged,
+            )  # fmt: skip
+        except RuntimeError as e:
+            log(f"  {e}")
+            return []
+
+    first = plan.first_round(facts, cands)
+    log(f"measured the clip in {facts.seconds:.0f}s; encoding {len(first)} of {len(cands)} candidates")
+    vp9 = [c for c in first if c.codec == "vp9"]
+    finals = encode("encoding", first, frozenset(vp9[:-1]))  # the last one is the safe height
+    if finals:
+        lead = max(finals, key=lambda t: t.score.primary)
+        if up := plan.taller(facts, cands, lead.cand, lead.score.primary):
+            log("downscaling is the limit; a taller height could beat that:")
+            finals += encode("taller", up, frozenset(c for c in up if c.codec == "vp9"))
+            lead = max(finals, key=lambda t: t.score.primary)
+        lower = plan.lower_rates(facts, cands, lead.cand, lead.score.primary)
+        if lower:
+            log("a lower frame rate could beat that:")
+            finals += encode("lower frame rate", lower)
+    else:
+        log("nothing fit; sweeping the full grid")
+    return finals
+
+
+def full_sweep(src, cands, limit, work, audio, cache, args) -> tuple[list[Trial], list[Trial]]:
+    """Every candidate as a fast screening encode, then the leaders as finals."""
+    cpus = (os.cpu_count() or 4) if args.flat_layout else available_cpus()
+    layout = plan_layout(cpus, sorted({c.codec for c in cands}), args.jobs, args.flat_layout)
+    kw = {"layout": layout, "audio": audio, "cache": cache}
+    log(f"screening {len(cands)} candidates ({layout.describe()})")
+    screen = run_stage("screening", src, cands, limit, work, final=False, **kw)
+    fin = pick_finalists(screen, args.finals)
+    log(f"final encodes: {', '.join(c.label() for c in fin)}")
+    return screen, run_stage("final encodes", src, fin, limit, work, final=True, **kw)
 
 
 def run(args: argparse.Namespace) -> int:
@@ -566,74 +346,11 @@ def run(args: argparse.Namespace) -> int:
     work.mkdir(parents=True, exist_ok=True)
     cands = grid(src, board, codecs, args.scales, args.fps_divs)
     t0 = time.monotonic()
-    cpus = (os.cpu_count() or 4) if args.flat_layout else available_cpus()
-    layout = plan_layout(cpus, codecs, args.jobs, args.flat_layout)
-    skipped: list[Candidate] = []
-    pf: preflight.Probe | None = None
-    pred: dict[str, float] = {}
-    ceiling: set[str] = set()
-    if args.probe_only or not (args.full_grid or src.duration < PROBE_MIN_SECONDS):
-        kept, skipped, pf, pred, ceiling = preflight_prune(src, cands, limit, work, layout, audio, args)
-        if args.probe_only:
-            return OK
-        cands = kept
-    elif not args.full_grid:
-        log(f"clip under {PROBE_MIN_SECONDS:g}s: screening the full grid")
-    mode = args.screen if pf is not None else "2pass"
     cache = FirstPassCache(work / ".firstpass")
-    screen: list[Trial] = []
     try:
-        if mode == "none":
-            # The probe's prediction ranks the survivors; only its top --finals are encoded.
-            ranked = sorted(((c, pred[c.label()]) for c in cands if c.label() in pred), key=lambda t: -t[1])
-            fin = pick_by_prediction(ranked, args.finals, args.finals_margin) or cands[: args.finals]
-            fin = hedge_finals(fin, ranked, ceiling, args.finals)
-            log(f"no screening: final encodes of the probe's top {len(fin)}: {', '.join(c.label() for c in fin)}")
-        else:
-            log(f"screening {len(cands)} candidates ({mode}; {layout.describe()})")
-            try:
-                if mode == "crf" and pf is not None:
-                    screen = run_onepass_stage(src, cands, limit, work, pf, layout=layout, audio=audio)
-                else:
-                    screen = run_stage(
-                        "screening", src, cands, limit, work, final=False, layout=layout, audio=audio, cache=cache
-                    )
-            except RuntimeError:
-                if not skipped:
-                    raise
-                log(f"no pruned candidate fit; screening the {len(skipped)} the probe skipped")
-                screen = run_stage(
-                    "screening", src, skipped, limit, work, final=False, layout=layout, audio=audio, cache=cache
-                )
-            if mode == "crf":
-                ranked = sorted(((t.cand, t.key) for t in screen), key=lambda t: -t[1])
-                fin = pick_by_prediction(ranked, args.finals, args.finals_margin)
-                fin = hedge_finals(fin, ranked, ceiling, args.finals)
-            else:
-                fin = pick_finalists(screen, args.finals)
-            log(f"final encodes: {', '.join(c.label() for c in fin)}")
-        try:
-            finals = run_final_stage(src, fin, limit, work, layout.budget, audio, cache)
-        except RuntimeError:
-            if mode != "none":
-                raise
-            finals = []
-        if not finals and mode == "none":
-            log("no final fit; screening the rest of the grid")
-            rest = [c for c in cands + skipped if c not in fin]
-            screen = run_stage(
-                "screening", src, rest, limit, work, final=False, layout=layout, audio=audio, cache=cache
-            )
-            fin = pick_finalists(screen, args.finals)
-            finals = run_final_stage(src, fin, limit, work, layout.budget, audio, cache)
-        if pf is not None and "x264" in codecs and "vp9" in codecs:
-            finals = cross_check_x264(
-                src, finals, cands + skipped, limit, work, layout, audio, cache, args.cross_margin
-            )
-        if pf is not None and "x264" in codecs:
-            finals = half_rate_check(src, finals, cands + skipped, limit, work, layout, audio, cache)
-        if pf is not None and "vp9" in codecs:
-            finals = floor_try(src, finals, skipped, pf, limit, work, layout, audio, cache)
+        screen, finals = ([], []) if args.full_grid else ([], quick_sweep(src, cands, limit, work, audio, cache))
+        if not finals:
+            screen, finals = full_sweep(src, cands, limit, work, audio, cache, args)
     finally:
         log(f"first passes: {cache.runs} run, {cache.hits} reused")
         cache.clear()
@@ -656,7 +373,6 @@ def run(args: argparse.Namespace) -> int:
             "seconds": round(t.enc.seconds, 1),
             "attempts": t.enc.attempts,
             "floor_fix": t.enc.floor_fix,
-            "rank_db": None if t.rank is None else round(t.rank, 3),
         }
         for stage, ts in (("screen", screen), ("final", finals))
         for t in ts

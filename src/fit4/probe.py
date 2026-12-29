@@ -52,8 +52,9 @@ class Source:
 
 
 def _rate(s: str | None) -> Fraction:
+    # Variable-rate phone clips average to fractions like 89437500/2996361. Halved, that overflows libvpx's timebase.
     try:
-        return Fraction(s or "0")
+        return Fraction(s or "0").limit_denominator(1001)
     except (ValueError, ZeroDivisionError):
         return Fraction(0)
 
@@ -82,11 +83,15 @@ def from_ffprobe(path: Path, info: dict) -> Source:
     if duration <= 0 or nb <= 1 or fmt.get("format_name", "").endswith("_pipe"):
         raise BadInput(f"{path}: looks like a still image or has no duration; fit4 needs a video")
 
+    width, height = int(video["width"]), int(video["height"])
+    if any(round(float(d.get("rotation", 0))) % 180 for d in video.get("side_data_list", [])):
+        width, height = height, width  # ffmpeg turns the frames upright as it decodes them
+
     full = video.get("color_range") == "pc" or video.get("pix_fmt", "").startswith("yuvj")
     return Source(
         path=path,
-        width=int(video["width"]),
-        height=int(video["height"]),
+        width=width,
+        height=height,
         fps=fps,
         duration=duration,
         nb_frames=nb,

@@ -78,23 +78,34 @@ def test_too_long_for_limit_exits_2(tmp_path, capsys):
     assert "--no-audio" in capsys.readouterr().err
 
 
-def test_probe_prunes_and_writes_its_decisions(tmp_path, capsys):
+def test_default_sweep_encodes_only_its_plan(tmp_path, capsys):
     clip = tmp_path / "clip.mp4"
     make_clip(clip, audio=False, seconds=12, size="640x360")
-    limit = 150_000
-    rc = cli.main(
-        [str(clip), "--limit", str(limit), "--scales", "1,0.5", "--fps-divs", "1", "--finals", "1",
-         "--prune-keep", "1", "--prune-margin", "0", "--screen", "2pass"]
-    )  # fmt: skip
-    err = capsys.readouterr().err
+    limit = 300_000
+    rc = cli.main([str(clip), "--limit", str(limit)])
+    out, err = capsys.readouterr()
     assert rc == 0, err
+    assert 0.9 * limit < (tmp_path / out.strip().splitlines()[-1]).stat().st_size <= limit
     work = tmp_path / "clip.fit4.d"
-    decisions = json.loads((work / "prune.json").read_text())
-    assert len(decisions) == 4 and 1 <= sum(d["keep"] for d in decisions) < 4
-    assert all(d["reason"] for d in decisions) and (work / "probe.json").exists()
-    screens = {r["label"] for r in json.loads((work / "results.json").read_text())["results"] if r["stage"] == "screen"}
-    assert screens == {d["label"] for d in decisions if d["keep"]}
-    assert "ruled out" in err and "first passes:" in err
+    chosen = json.loads((work / "plan.json").read_text())
+    rows = json.loads((work / "results.json").read_text())["results"]
+    assert {r["label"] for r in rows} <= set(chosen["encoded"]) and 1 <= len(rows) <= 5
+    assert {r["stage"] for r in rows} == {"final"}
+    assert set(chosen["facts"]["fit"]) == {"360", "300", "240", "180"}
+
+
+def test_failed_measurement_sweeps_the_grid(tmp_path, capsys, monkeypatch):
+    clip = tmp_path / "clip.mp4"
+    make_clip(clip, audio=False)
+
+    def broken(*a):
+        raise RuntimeError("no figures")
+
+    monkeypatch.setattr(cli.plan, "measure", broken)
+    assert cli.main([str(clip), "--limit", "120000", "--scales", "1,0.5", "--fps-divs", "1"]) == 0
+    assert "full grid" in capsys.readouterr().err
+    rows = json.loads((tmp_path / "clip.fit4.d" / "results.json").read_text())["results"]
+    assert any(r["stage"] == "screen" for r in rows)
 
 
 def test_full_grid_flag_skips_the_probe(tmp_path, capsys):
@@ -102,22 +113,4 @@ def test_full_grid_flag_skips_the_probe(tmp_path, capsys):
     make_clip(clip, audio=False, seconds=12)
     rc = cli.main([str(clip), "--limit", "150000", "--scales", "1", "--fps-divs", "1", "--finals", "1", "--full-grid"])
     assert rc == 0, capsys.readouterr().err
-    assert not (tmp_path / "clip.fit4.d" / "prune.json").exists()
-
-
-@pytest.mark.parametrize("mode", ["crf", "none"])
-def test_screen_modes_deliver_under_the_limit(tmp_path, capsys, mode):
-    clip = tmp_path / "clip.mp4"
-    make_clip(clip, audio=False, seconds=12, size="640x360")
-    limit = 150_000
-    rc = cli.main(
-        [str(clip), "--limit", str(limit), "--scales", "1,0.5", "--fps-divs", "1", "--finals", "2",
-         "--prune-keep", "3", "--screen", mode]
-    )  # fmt: skip
-    out, err = capsys.readouterr()
-    assert rc == 0, err
-    result = tmp_path / out.strip().splitlines()[-1]
-    assert 0.85 * limit < result.stat().st_size <= limit
-    rows = json.loads((tmp_path / "clip.fit4.d" / "results.json").read_text())["results"]
-    assert any(r["stage"] == "final" for r in rows)
-    assert (mode == "none") == (not any(r["stage"] == "screen" for r in rows))
+    assert not (tmp_path / "clip.fit4.d" / "plan.json").exists()

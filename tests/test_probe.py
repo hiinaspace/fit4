@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from fit4.metrics import combine
 from fit4.probe import BadInput, from_ffprobe
 
 P = Path("clip.mp4")
@@ -42,3 +43,21 @@ def test_duration_falls_back_to_stream():
         P, {"streams": [{**VIDEO, "duration": "12.5"}], "format": {"size": "1", "format_name": "matroska,webm"}}
     )
     assert s.duration == 12.5
+
+
+def test_rotated_phone_video_is_upright():
+    v = VIDEO | {"width": 1920, "height": 1080, "side_data_list": [{"rotation": -90}]}
+    s = from_ffprobe(P, {"streams": [v], "format": FMT})
+    assert (s.width, s.height) == (1080, 1920)
+
+
+def test_awkward_average_rate_is_simplified():
+    s = from_ffprobe(P, {"streams": [VIDEO | {"avg_frame_rate": "89437500/2996361"}], "format": FMT})
+    assert s.fps.denominator <= 1001 and abs(float(s.fps) - 89437500 / 2996361) < 1e-5
+    s = from_ffprobe(P, {"streams": [VIDEO | {"avg_frame_rate": "30000/1001"}], "format": FMT})
+    assert str(s.fps) == "30000/1001"
+
+
+def test_greyscale_scores_by_its_luma():
+    inf = float("inf")
+    assert combine(30, inf, inf) < combine(35, inf, inf) < inf

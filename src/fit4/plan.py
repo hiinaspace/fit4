@@ -29,7 +29,7 @@ from pathlib import Path
 
 from . import ff
 from .encode import Candidate, budget_kbps, norm_filter
-from .metrics import parse_xpsnr
+from .metrics import combine, parse_xpsnr
 from .preflight import (
     GOP_SECONDS,
     TIMELINE_CRF,
@@ -127,8 +127,7 @@ def _xpsnr_all(stderr: str) -> list[float]:
     for _, text in sorted(found, key=lambda t: int(t[0])):
         yuv = parse_xpsnr(text)
         if yuv:
-            y, u, v = yuv
-            out.append((4 * y + u + v) / 6)
+            out.append(combine(*yuv))
     return out
 
 

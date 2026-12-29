@@ -14,7 +14,7 @@ from .probe import Source
 @dataclass
 class Score:
     xpsnr_y: float
-    xpsnr_yuv: float  # (4y + u + v) / 6
+    xpsnr_yuv: float  # combine(y, u, v)
     ssim_y: float
     per_frame_y: list[float]  # XPSNR y per source-rate frame
 
@@ -32,6 +32,14 @@ def distorted_filter(src: Source) -> str:
 
 def reference_filter(src: Source) -> str:
     return norm_filter(src) + ",setpts=PTS-STARTPTS"
+
+
+XPSNR_CAP = 60.0  # no visible error; identical planes (the chroma of a greyscale clip) score infinity
+
+
+def combine(y: float, u: float, v: float) -> float:
+    """(4y + u + v) / 6, each plane capped so that one lossless plane does not hide the others."""
+    return (4 * min(y, XPSNR_CAP) + min(u, XPSNR_CAP) + min(v, XPSNR_CAP)) / 6
 
 
 _NUM = r"(\d+(?:\.\d+)?|inf)"
@@ -90,4 +98,4 @@ def score(src: Source, dist: Path, stats: Path, ssim: bool = True) -> Score:
     y, u, v = yuv
     s = re.findall(r"SSIM Y:([\d.]+)", out)
     per = [float(x) for x in re.findall(r"XPSNR y:\s*([\d.inf]+)", stats.read_text())]
-    return Score(xpsnr_y=y, xpsnr_yuv=(4 * y + u + v) / 6, ssim_y=float(s[-1]) if s else 0.0, per_frame_y=per)
+    return Score(xpsnr_y=y, xpsnr_yuv=combine(y, u, v), ssim_y=float(s[-1]) if s else 0.0, per_frame_y=per)

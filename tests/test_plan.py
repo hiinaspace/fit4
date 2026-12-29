@@ -98,7 +98,7 @@ def test_judder_tells_doubled_frames_from_motion(tmp_path):
     ff.run([*ff.FFMPEG, "-v", "error", "-i", str(clip), "-vf", "fps=48", "-c:v", "libx264", "-qp", "0", str(doubled)])
     _, real = plan.whole_clip(probe(clip), [Fraction(12)], tmp_path, 4)
     _, fake = plan.whole_clip(probe(doubled), [Fraction(24)], tmp_path, 4)
-    assert fake["24"] > 60 > real["12"]
+    assert fake["24"] >= 60 > real["12"]
 
 
 @pytest.mark.ffmpeg

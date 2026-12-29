@@ -8,7 +8,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from .boards import Board
-from .encode import FLOOR_FIX, Candidate, EncodeResult, FirstPassCache, encode_to_size
+from .encode import Candidate, EncodeResult, FirstPassCache, encode_to_size
 from .layout import Layout, run_weighted
 from .metrics import Score, score
 from .probe import Source
@@ -60,7 +60,7 @@ def run_trials(
 ) -> list[Trial]:
     """Size-fit every candidate into [low, 1] of the limit and score it.
 
-    One in `hedged` has a stand-in running beside it, so it gets a single try.
+    One in `hedged` has a stand-in running beside it, so it is dropped the first time it goes over the limit.
     """
     low, tries = low or (0.975 if final else 0.95), 4 if final else 3
 
@@ -75,9 +75,9 @@ def run_trials(
                 threads=threads,
                 audio=audio,
                 low=low,
-                max_tries=1 if c in hedged else tries,
+                max_tries=tries,
                 cache=cache,
-                floor_fix=None if c in hedged else FLOOR_FIX,
+                hedged=c in hedged,
             )
         except RuntimeError as e:  # one candidate that can't reach the limit shouldn't sink the sweep
             log(f"  {c.label():<18} skipped: {e}")

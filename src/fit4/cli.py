@@ -255,7 +255,7 @@ def quick_sweep(src: Source, cands: list[Candidate], limit: int, work: Path, aud
         return []
     chosen: dict[str, str] = {}
 
-    def encode(name: str, picks: dict[Candidate, str], one_try: frozenset[Candidate] = frozenset()) -> list[Trial]:
+    def encode(name: str, picks: dict[Candidate, str], hedged: frozenset[Candidate] = frozenset()) -> list[Trial]:
         for c, why in picks.items():
             log(f"  {c.label():<18} {why}")
             chosen[c.label()] = why
@@ -266,7 +266,7 @@ def quick_sweep(src: Source, cands: list[Candidate], limit: int, work: Path, aud
         try:
             return run_stage(
                 name, src, list(picks), limit, work, final=True, layout=Layout(th * len(picks), len(picks), each, each),
-                audio=audio, cache=cache, low=QUICK_LOW, hedged=one_try,
+                audio=audio, cache=cache, low=QUICK_LOW, hedged=hedged,
             )  # fmt: skip
         except RuntimeError as e:
             log(f"  {e}")

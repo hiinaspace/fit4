@@ -94,15 +94,15 @@ decide, fit4 measures (`src/fit4/plan.py`; the figures land in `plan.json`):
 
 1. **Which height VP9 can reach.** libvpx cannot go below a bitrate floor, so a tall frame may never get under the
    limit. A 4 s sample encoded at VP9's lowest quality gives each height's floor. fit4 encodes the tallest height
-   whose budget is at least 2x that; between 1.6x and 2x the outcome is open, so it gets one try and a lower height runs beside it.
+   whose budget is at least 2x that; between 1.6x and 2x the outcome is open, so it runs
+   with a lower height beside it and is dropped if it goes over.
 2. **x264 or VP9.** No cheap measurement settled this, so x264 is encoded at the same height at the same time. It
    mostly uses threads libvpx leaves idle.
 3. **Half the frame rate.** Scoring the source against itself with every second frame dropped gives the best score
    any half-rate encode could reach. Only when that is 2.5 dB above the finished encodes (doubled frames, or a
    budget so tight that judder is the smaller error) are half-rate versions encoded too.
-
 4. **A taller frame.** Scaling a frame down and back up caps what a height can score, and on screen text that cap is
-   low. When the best encode so far is close to its height's cap, the height that should gain most is encoded too.
+   low. When the best encode so far is within 8 dB of its height's cap, the tallest height is encoded too.
 
 With `--codecs x264` there is no floor to measure, so the sample is encoded at three qualities per height and the
 best predicted height is encoded, plus the second if it is within 0.5 dB.

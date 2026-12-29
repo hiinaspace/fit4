@@ -25,8 +25,8 @@ def replay(w):
         detail={int(h): float("inf") if d is None else d for h, d in w["detail"].items()},
     )
     picks = list(plan.first_round(facts, list(cells)))
-    one_try = [c for c in picks if c.codec == "vp9"][:-1]
-    done = {c: cells[c][0] for c in picks if cells[c][0] is not None and not (c in one_try and cells[c][2] > LIMIT)}
+    hedged = [c for c in picks if c.codec == "vp9"][:-1]
+    done = {c: cells[c][0] for c in picks if cells[c][0] is not None and not (c in hedged and cells[c][2] > LIMIT)}
     lead = max(done, key=done.get)
     up = list(plan.taller(facts, list(cells), lead, done[lead]))
     done |= {c: cells[c][0] for c in up if cells[c][0] is not None and not (c.codec == "vp9" and cells[c][2] > LIMIT)}
@@ -34,7 +34,7 @@ def replay(w):
     lower = list(plan.lower_rates(facts, list(cells), lead, done[lead]))
     done |= {c: cells[c][0] for c in lower if cells[c][0] is not None}
     best = max(db for db, final, _ in cells.values() if final and db is not None)
-    encodes = sum(1 + (cells[c][2] > LIMIT and c not in one_try) for c in [*picks, *up, *lower])
+    encodes = sum(1 + (cells[c][2] > LIMIT and c not in hedged) for c in [*picks, *up, *lower])
     return max(0.0, best - max(done.values())), encodes, bool(lower), bool(up)
 
 

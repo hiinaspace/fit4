@@ -311,13 +311,15 @@ def encode_to_size(
     max_tries: int,
     cache: FirstPassCache | None = None,
     floor_fix: Mapping[str, str] | None = FLOOR_FIX,
+    hedged: bool = False,
 ) -> EncodeResult:
     """2-pass encode, then rescale bitrate until size lands in [low*limit, limit].
 
     libvpx 2-pass VBR missed its target by -12%/+4% on swarm-4-hand, so a
     single bitrate-arithmetic pass is not enough. A VP9 candidate that stays
     over the limit (or whose size stops following the bitrate) gets one more
-    ladder of 2 tries with `floor_fix` flags before it is given up on.
+    ladder of 2 tries with `floor_fix` flags before it is given up on. A `hedged`
+    candidate has a stand-in, so going over the limit once ends it.
     """
     kbps0 = budget_kbps(src, cand, limit, audio)
     tag = "final" if final else "screen"
@@ -344,6 +346,8 @@ def encode_to_size(
                 best = (kbps, size, path)
             if low * limit <= size <= limit:
                 return True
+            if hedged and size > limit:
+                return False
             if detect_floor and len(mine) >= 2 and stalled(mine[-2], mine[-1], limit):
                 return False
             # Video bits scale ~linearly with requested bitrate; aim at the middle.
@@ -351,7 +355,7 @@ def encode_to_size(
         return False
 
     fixed = False
-    can_fix = cand.codec == "vp9" and bool(floor_fix)
+    can_fix = cand.codec == "vp9" and bool(floor_fix) and not hedged
     ladder(None, max_tries, detect_floor=can_fix)
     if best is None and can_fix:
         fixed = True

@@ -9,7 +9,7 @@ the grid never wins, and that three facts say which part does:
 - judder: XPSNR of the source against itself at half the frame rate, frames doubled back. No encode at that
   rate can score higher, so half rate is worth encoding only when this is well above the full-rate result.
 - detail: the same for height. When the best encode so far is close to what its height can score at all (screen
-  text), a taller one is encoded too. And when the source is taller than the board allows, a height that keeps
+  text), the tallest is encoded too. And when the source is taller than the board allows, a height that keeps
   no more detail than the next one down just spends more bits.
 
 What no cheap measurement settles is x264 against VP9 (predictions miss by over 1 dB), so both are encoded,
@@ -45,17 +45,17 @@ from .preflight import (
 from .probe import Source
 
 # Of 10 replayed VP9 heights under 2x, the four under 1.6x all went over on the first try, and one of those came
-# back under on its third. Four of the six from 1.6x to 2x fit at once, so such a height gets one try with a lower
-# one beside it. From FIT_SURE up all 262 fit.
+# back under on its third. Four of the six from 1.6x to 2x fit at once, so such a height runs with a lower one beside
+# it and is dropped if it goes over. From FIT_SURE up all 262 fit.
 FIT_MIN = 1.6
 FIT_SURE = 2.0
 # Half the frames get twice the bits each, worth about 3 dB of coding quality. Added to the judder as noise,
 # that beats the full-rate result only when the judder ceiling is 3 dB above it. Half a dB of slack.
 JUDDER_MIN_DB = 2.5
 SAME_DETAIL_DB = 0.3
-TALLER_MIN_DB = 0.5
-# Coding error grows with about height^0 for VP9 and height^0.6 for x264 at a fixed size (medians, eval/policy data).
-CODING_GROWTH = 0.5
+# On 10 screen recordings, 3 of them at two limits, a height scoring within 8 dB of its ceiling lost to the tallest
+# one by 1.3 to 15 dB; in one they tied. In 69 gameplay windows this encodes a taller height once.
+SCALING_GAP_DB = 8.0
 REEL = (2, 2.0)  # slices, seconds each
 X264_CRFS = (26, 34, 42)
 X264_CLOSE_DB = 0.5
@@ -113,29 +113,17 @@ def first_round(facts: Facts, cands: Sequence[Candidate]) -> dict[Candidate, str
 
 
 def taller(facts: Facts, cands: Sequence[Candidate], lead: Candidate, lead_db: float) -> dict[Candidate, str]:
-    """The taller height, if any, that should beat the leader because downscaling is what limits it.
+    """The tallest height, if the leader's score is close enough to its own height's ceiling to blame downscaling.
 
-    Screen text is the usual case. The leader's error is taken as scaling error (known from `detail`) plus coding
-    error, and coding error as growing slowly with height. In gameplay the scaling part is negligible.
+    Screen text is the usual case. The samples behind `fit` have more keyframes than the clip, so on mostly still
+    footage they also rule out heights that would have fitted.
     """
-
-    def noise(db: float) -> float:
-        return 10 ** (-db / 10)
-
-    here = facts.detail.get(lead.height)
-    if here is None:
+    here = facts.detail.get(lead.height, math.inf)
+    top = max(c.height for c in cands)
+    if lead.height == top or here > lead_db + SCALING_GAP_DB:
         return {}
-    coding = max(noise(lead_db) - noise(here), noise(lead_db) / 100)
-    predicted = {
-        h: -10 * math.log10(noise(d) + coding * (h / lead.height) ** CODING_GROWTH)
-        for h, d in facts.detail.items()
-        if h > lead.height
-    }
-    best = max(predicted, key=predicted.__getitem__, default=None)
-    if best is None or predicted[best] < lead_db + TALLER_MIN_DB:
-        return {}
-    why = f"{lead.height}p can score at most {here:.1f} dB, {best}p {facts.detail[best]:.1f}"
-    return {c: why for c in cands if c.fps == lead.fps and c.height == best}
+    why = f"{lead.height}p can score at most {here:.1f} dB"
+    return {c: why for c in cands if c.fps == lead.fps and c.height == top}
 
 
 def lower_rates(facts: Facts, cands: Sequence[Candidate], lead: Candidate, lead_db: float) -> dict[Candidate, str]:

@@ -77,3 +77,18 @@ def test_fix_can_be_disabled(tmp_path, monkeypatch):
         encode_to_size(src(), Candidate("vp9", 720, Fraction(30)), LIMIT, tmp_path, final=False, threads=4,
                        audio=False, low=0.95, max_tries=3, floor_fix=None)  # fmt: skip
     assert len(calls) == 3
+
+
+def test_a_hedged_candidate_stops_at_the_first_overshoot(tmp_path, monkeypatch):
+    calls = fake_encoder(monkeypatch, lambda k, ov: int(k * 1250 * 1.05))
+    with pytest.raises(RuntimeError, match="never got under"):
+        encode_to_size(src(), Candidate("vp9", 720, Fraction(30)), LIMIT, tmp_path, final=False, threads=4,
+                       audio=False, low=0.95, max_tries=3, hedged=True)  # fmt: skip
+    assert len(calls) == 1
+
+
+def test_a_hedged_candidate_still_fills_an_undershot_budget(tmp_path, monkeypatch):
+    calls = fake_encoder(monkeypatch, lambda k, ov: int(k * 1250 * 0.6))
+    r = encode_to_size(src(), Candidate("vp9", 720, Fraction(30)), LIMIT, tmp_path, final=False, threads=4,
+                       audio=False, low=0.95, max_tries=3, hedged=True)  # fmt: skip
+    assert len(calls) == 2 and r.size >= 0.95 * LIMIT

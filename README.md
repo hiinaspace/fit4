@@ -76,8 +76,18 @@ If you only lack one encoder, `--codecs x264` or `--codecs vp9` skips the other.
 
 ## How long it takes
 
-fit4 measures the clip for a few seconds, then runs two or three full encodes instead of the whole grid.
-TIMING_PLACEHOLDER
+fit4 measures the clip for a few seconds, then runs a handful of full encodes instead of the whole grid. On 8 CPU
+threads of a desktop, with the fast libvpx:
+
+| clip | default | `--full-grid` | XPSNR lost |
+|---|---|---|---|
+| 65 s game, 1080p90 | 8.4 min, 3 encodes | 36.9 min, 33 encodes | 0.2 dB |
+| 29 s game, 1080p90 | 5.8 min, 3 encodes | 16.8 min, 29 encodes | 0.1 dB |
+| 38 s screen recording, 1080p60 | 4.8 min, 7 encodes | 8.3 min, 26 encodes | 0.05 dB |
+| 45 s screen recording, 1400p30 | 3.6 min, 12 encodes | 6.4 min, 28 encodes | none |
+
+Over 21 clips the default's pick scored a median 0.03 dB under the full grid's. The worst were 1.7 dB on motion
+graphics already at 57 dB, past what is visible, and 0.6 dB on a greyscale clip under 1 MiB.
 
 | flag | default | effect |
 |---|---|---|

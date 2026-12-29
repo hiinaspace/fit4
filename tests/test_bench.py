@@ -103,3 +103,44 @@ def test_bench_runs_both_backends(tmp_path, capsys):
     for b in ("stock", "fast"):
         assert doc["quality"][b]["frames"] > 0 and doc["quality"][b]["xpsnr_yuv"] > 20
     assert "XPSNR" in err and "wall" in err
+
+
+def test_scoring_failure_keeps_the_timings(tmp_path, monkeypatch, capsys):
+    # The FFmpeg 7.1.x divide-by-zero in xpsnr used to cost the whole run: the JSON was written only after scoring.
+    from fractions import Fraction
+
+    from fit4.probe import Source
+
+    clip = tmp_path / "c.mp4"
+    clip.write_bytes(b"x")
+    src = Source(clip, 320, 180, Fraction(24), 2.0, 48, False, "bt709", False, 1)
+    monkeypatch.setattr(bench.ff, "check", lambda *a, **k: None)
+    monkeypatch.setattr(bench, "probe", lambda p: src)
+    monkeypatch.setattr(bench, "system_facts", dict)
+    monkeypatch.setattr(bench.vpxlib, "find_lib_dir", lambda: tmp_path)
+    monkeypatch.setattr(bench.vpxlib, "probe", lambda d: "v1.17.0")
+    monkeypatch.setattr(bench.vpxlib, "classify", lambda d: ("v1.17.0-fit4.1", None))
+    monkeypatch.setattr(bench.vpxlib, "make_env", lambda d: {})
+    seen = []
+
+    def fake_two_pass(src, cand, kbps, threads, work, tag, env):
+        seen.append(json.loads(out.read_text())["rounds"] if out.exists() else [])
+        path = work / f"{tag}.webm"
+        path.write_bytes(b"0" * 1000)
+        version = "v1.17.0-fit4.1" if tag.startswith("fast") else "v1.17.0"
+        return bench.RunResult("", 0, version, 1.0, 2.0, 3.0, 4.0, 1000, path)
+
+    def crash(*a, **k):
+        raise subprocess.CalledProcessError(-8, ["ffmpeg"], stderr="Floating point exception")
+
+    monkeypatch.setattr(bench, "run_two_pass", fake_two_pass)
+    monkeypatch.setattr(bench.metrics, "score", crash)
+    out = tmp_path / "b.json"
+    assert cli.main(["bench", str(clip), "--json", str(out), "--rounds", "2"]) == 1
+    assert [len(r) for r in seen] == [0, 1, 2, 3]  # each encode was on disk before the next began
+    doc = json.loads(out.read_text())
+    assert doc["result"] == "unscored" and len(doc["rounds"]) == 4 and "quality" not in doc
+    assert doc["summary"]["change_pct"]["both_wall_s_median"] == 0.0
+    assert "exit -8" in doc["quality_error"]
+    err = capsys.readouterr().err
+    assert "timings saved" in err and "both passes wall s" in err

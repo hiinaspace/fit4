@@ -3,7 +3,7 @@ import math
 import pytest
 
 from fit4 import ff
-from fit4.metrics import parse_xpsnr, score
+from fit4.metrics import parse_xpsnr, reference_filter, score
 from fit4.probe import probe
 
 # Tail of the real c10 failure: the muxer's dts warning lands between the u and v figures.
@@ -49,10 +49,23 @@ def test_score_commands_drop_audio(tmp_path, monkeypatch):
     stats = tmp_path / "x.txt"
     stats.write_text("n: 1 XPSNR y: 30.4 u: 41 v: 42\n")
     monkeypatch.setattr("fit4.metrics.ff.run", fake)
+    monkeypatch.setattr("fit4.metrics.ff.setpts_unsets_frame_rate", lambda: False)
     monkeypatch.setattr("fit4.metrics.norm_filter", lambda s: "null")
     s = score(Src(), tmp_path / "d.mp4", stats)  # ty: ignore[invalid-argument-type]
     assert "-an" in seen[0] and seen[0].index("-an") > seen[0].index("-lavfi")
     assert s.xpsnr_y == 30.4737
+
+
+def test_reference_gets_its_frame_rate_back_on_ffmpeg_7_1(monkeypatch):
+    # FFmpeg 7.1.x's setpts leaves the frame rate unknown and its xpsnr divides by it (SIGFPE); 8.0 keeps the rate.
+    class Src:
+        fps = 60
+
+    monkeypatch.setattr("fit4.metrics.norm_filter", lambda s: "norm")
+    monkeypatch.setattr("fit4.metrics.ff.setpts_unsets_frame_rate", lambda: True)
+    assert reference_filter(Src()) == "norm,setpts=PTS-STARTPTS,fps=fps=60"  # ty: ignore[invalid-argument-type]
+    monkeypatch.setattr("fit4.metrics.ff.setpts_unsets_frame_rate", lambda: False)
+    assert reference_filter(Src()) == "norm,setpts=PTS-STARTPTS"  # ty: ignore[invalid-argument-type]
 
 
 @pytest.mark.ffmpeg

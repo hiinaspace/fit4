@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import shutil
 import subprocess
 from collections.abc import Iterable, Mapping, Sequence
@@ -47,13 +48,16 @@ def parse_listing(text: str) -> set[str]:
     return names
 
 
-def missing_features(encoders: set[str], filters: set[str], codecs: Iterable[str], audio: bool) -> list[str]:
+def missing_features(
+    encoders: set[str], filters: set[str], codecs: Iterable[str], audio: bool, report: bool = True
+) -> list[str]:
     need = []
     for c in codecs:
         need.append(("encoder", VIDEO_ENCODERS[c]))
         if audio:
             need.append(("encoder", AUDIO_ENCODERS[c]))
-    need.append(("encoder", REPORT_ENCODER))
+    if report:
+        need.append(("encoder", REPORT_ENCODER))
     need += [("filter", f) for f in FILTERS]
     out = []
     for kind, name in dict.fromkeys(need):
@@ -72,14 +76,17 @@ def require_binaries() -> None:
         )
 
 
-def check(codecs: Iterable[str], audio: bool) -> None:
-    """Raise MissingFFmpeg naming every encoder/filter the sweep would need but lacks."""
+def check(codecs: Iterable[str], audio: bool, report: bool = True) -> None:
+    """Raise MissingFFmpeg naming every encoder/filter the run would need but lacks.
+
+    `report` adds the libwebp encoder the HTML report's frame grabs use; `fit4 bench` writes no report.
+    """
     require_binaries()
     words = run([*FFMPEG, "-version"], capture=True).stdout.split()
     version = f"ffmpeg {words[2]}" if len(words) > 2 else "this ffmpeg"
     enc = parse_listing(run([*FFMPEG, "-encoders"], capture=True).stdout)
     filt = parse_listing(run([*FFMPEG, "-filters"], capture=True).stdout)
-    missing = missing_features(enc, filt, codecs, audio)
+    missing = missing_features(enc, filt, codecs, audio, report)
     if missing:
         hints = []
         if "xpsnr filter" in missing:
@@ -90,3 +97,13 @@ def check(codecs: Iterable[str], audio: bool) -> None:
             hints.append("--no-audio drops the audio track")
         hint = f" ({'; '.join(hints)})" if hints else ""
         raise MissingFFmpeg(f"{version} lacks: {', '.join(missing)}{hint}.")
+
+
+@functools.cache
+def setpts_unsets_frame_rate() -> bool:
+    """True when setpts leaves its output's frame rate unknown, as every FFmpeg 7.1.x does.
+
+    7.1's xpsnr filter divides by the reference input's frame rate at setup, so an unknown rate there is a SIGFPE.
+    FFmpeg 8.0 keeps the rate unless asked to drop it (its new `strip_fps` option) and guards the division.
+    """
+    return "strip_fps" not in run([*FFMPEG, "-h", "filter=setpts"], capture=True).stdout

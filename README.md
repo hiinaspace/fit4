@@ -101,6 +101,9 @@ decide, fit4 measures (`src/fit4/plan.py`; the figures land in `plan.json`):
    any half-rate encode could reach. Only when that is 2.5 dB above the finished encodes (doubled frames, or a
    budget so tight that judder is the smaller error) are half-rate versions encoded too.
 
+4. **A taller frame.** Scaling a frame down and back up caps what a height can score, and on screen text that cap is
+   low. When the best encode so far is close to its height's cap, the height that should gain most is encoded too.
+
 With `--codecs x264` there is no floor to measure, so the sample is encoded at three qualities per height and the
 best predicted height is encoded, plus the second if it is within 0.5 dB.
 

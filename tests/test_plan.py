@@ -67,6 +67,8 @@ def test_a_score_near_its_heights_ceiling_calls_for_a_taller_one():
     # Measured: a 1400p screen recording and a 1080p90 game capture.
     screen = Facts(detail={1080: 38.4, 900: 35.7, 720: 33.2, 540: 30.0})
     assert list(taller(screen, GRID, cand("x264", 720), 32.5)) == [cand("x264", 1080), cand("vp9", 1080)]
+    web_map = Facts(detail={1080: 60.0, 900: 39.3, 720: 35.0, 540: 31.3})  # 900p measured 2.4 dB worse than 1080p
+    assert taller(web_map, GRID, cand("x264", 540), 30.57).keys() == {cand("x264", 1080), cand("vp9", 1080)}
     game = Facts(detail={1080: 60.0, 900: 53.7, 720: 51.1, 540: 47.6})
     assert taller(game, GRID, cand("vp9", 720), 33.8) == {}
     assert taller(screen, GRID, cand("vp9", 1080), 33.0) == {}

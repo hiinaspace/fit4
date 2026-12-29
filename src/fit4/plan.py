@@ -54,6 +54,8 @@ FIT_SURE = 2.0
 JUDDER_MIN_DB = 2.5
 SAME_DETAIL_DB = 0.3
 TALLER_MIN_DB = 0.5
+# Coding error grows with about height^0 for VP9 and height^0.6 for x264 at a fixed size (medians, eval/policy data).
+CODING_GROWTH = 0.5
 REEL = (2, 2.0)  # slices, seconds each
 X264_CRFS = (26, 34, 42)
 X264_CLOSE_DB = 0.5
@@ -114,7 +116,7 @@ def taller(facts: Facts, cands: Sequence[Candidate], lead: Candidate, lead_db: f
     """The taller height, if any, that should beat the leader because downscaling is what limits it.
 
     Screen text is the usual case. The leader's error is taken as scaling error (known from `detail`) plus coding
-    error, and coding error as growing with the pixel count. In gameplay the scaling part is negligible.
+    error, and coding error as growing slowly with height. In gameplay the scaling part is negligible.
     """
 
     def noise(db: float) -> float:
@@ -125,7 +127,7 @@ def taller(facts: Facts, cands: Sequence[Candidate], lead: Candidate, lead_db: f
         return {}
     coding = max(noise(lead_db) - noise(here), noise(lead_db) / 100)
     predicted = {
-        h: -10 * math.log10(noise(d) + coding * (h / lead.height) ** 2)
+        h: -10 * math.log10(noise(d) + coding * (h / lead.height) ** CODING_GROWTH)
         for h, d in facts.detail.items()
         if h > lead.height
     }

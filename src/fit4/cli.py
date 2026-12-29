@@ -255,7 +255,7 @@ def quick_sweep(src: Source, cands: list[Candidate], limit: int, work: Path, aud
         return []
     chosen: dict[str, str] = {}
 
-    def encode(name: str, picks: dict[Candidate, str]) -> list[Trial]:
+    def encode(name: str, picks: dict[Candidate, str], one_try: frozenset[Candidate] = frozenset()) -> list[Trial]:
         for c, why in picks.items():
             log(f"  {c.label():<18} {why}")
             chosen[c.label()] = why
@@ -263,11 +263,10 @@ def quick_sweep(src: Source, cands: list[Candidate], limit: int, work: Path, aud
         # All at once, each with half the CPUs: libvpx leaves many of its threads idle, x264 fills them.
         th = max(2, min(8, cpus // 2))
         each = dict.fromkeys(EXT, th)
-        vp9 = [c for c in picks if c.codec == "vp9"]
         try:
             return run_stage(
                 name, src, list(picks), limit, work, final=True, layout=Layout(th * len(picks), len(picks), each, each),
-                audio=audio, cache=cache, low=QUICK_LOW, hedged=frozenset(vp9[:-1]),
+                audio=audio, cache=cache, low=QUICK_LOW, hedged=one_try,
             )  # fmt: skip
         except RuntimeError as e:
             log(f"  {e}")
@@ -275,9 +274,14 @@ def quick_sweep(src: Source, cands: list[Candidate], limit: int, work: Path, aud
 
     first = plan.first_round(facts, cands)
     log(f"measured the clip in {facts.seconds:.0f}s; encoding {len(first)} of {len(cands)} candidates")
-    finals = encode("encoding", first)
+    vp9 = [c for c in first if c.codec == "vp9"]
+    finals = encode("encoding", first, frozenset(vp9[:-1]))  # the last one is the safe height
     if finals:
         lead = max(finals, key=lambda t: t.score.primary)
+        if up := plan.taller(facts, cands, lead.cand, lead.score.primary):
+            log("downscaling is the limit; a taller height could beat that:")
+            finals += encode("taller", up, frozenset(c for c in up if c.codec == "vp9"))
+            lead = max(finals, key=lambda t: t.score.primary)
         lower = plan.lower_rates(facts, cands, lead.cand, lead.score.primary)
         if lower:
             log("a lower frame rate could beat that:")

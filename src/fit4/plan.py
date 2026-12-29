@@ -8,8 +8,9 @@ the grid never wins, and that three facts say which part does:
   gained more than 0.22 dB in 1 of 213 cases.
 - judder: XPSNR of the source against itself at half the frame rate, frames doubled back. No encode at that
   rate can score higher, so half rate is worth encoding only when this is well above the full-rate result.
-- detail: the same for height, needed only when the source is taller than the board allows: a height that
-  keeps no more detail than the next one down just spends more bits.
+- detail: the same for height. When the best encode so far is close to what its height can score at all (screen
+  text), a taller one is encoded too. And when the source is taller than the board allows, a height that keeps
+  no more detail than the next one down just spends more bits.
 
 What no cheap measurement settles is x264 against VP9 (predictions miss by over 1 dB), so both are encoded,
 side by side: x264 runs on threads VP9 leaves idle.
@@ -29,7 +30,7 @@ from pathlib import Path
 
 from . import ff
 from .encode import Candidate, budget_kbps, norm_filter
-from .metrics import combine, parse_xpsnr
+from .metrics import XPSNR_CAP, combine, parse_xpsnr
 from .preflight import (
     GOP_SECONDS,
     TIMELINE_CRF,
@@ -52,6 +53,7 @@ FIT_SURE = 2.0
 # that beats the full-rate result only when the judder ceiling is 3 dB above it. Half a dB of slack.
 JUDDER_MIN_DB = 2.5
 SAME_DETAIL_DB = 0.3
+TALLER_MIN_DB = 0.5
 REEL = (2, 2.0)  # slices, seconds each
 X264_CRFS = (26, 34, 42)
 X264_CLOSE_DB = 0.5
@@ -61,7 +63,7 @@ X264_CLOSE_DB = 0.5
 class Facts:
     fit: dict[int, float] = field(default_factory=dict)  # VP9 height -> budget over CRF-63 bitrate
     judder: dict[str, float] = field(default_factory=dict)  # lower frame rate -> dB ceiling
-    detail: dict[int, float] = field(default_factory=dict)  # height -> dB ceiling, for capped sources only
+    detail: dict[int, float] = field(default_factory=dict)  # height -> dB ceiling
     x264: dict[int, float] = field(default_factory=dict)  # height -> predicted dB, when VP9 is not swept
     seconds: float = 0.0
 
@@ -81,7 +83,8 @@ def first_round(facts: Facts, cands: Sequence[Candidate]) -> dict[Candidate, str
     redundant = {
         tall
         for tall, low in pairwise(heights)
-        if tall in facts.detail and facts.detail.get(low, -math.inf) >= facts.detail[tall] - SAME_DETAIL_DB
+        if facts.detail.get(tall, math.inf) < XPSNR_CAP  # the source's own height loses nothing
+        and facts.detail.get(low, -math.inf) >= facts.detail[tall] - SAME_DETAIL_DB
     }
     heights = [h for h in heights if h not in redundant]
     by = {(c.codec, c.height): c for c in full}
@@ -105,6 +108,32 @@ def first_round(facts: Facts, cands: Sequence[Candidate]) -> dict[Candidate, str
         if facts.x264[h] >= facts.x264[ranked[0]] - X264_CLOSE_DB:
             picks[by["x264", h]] = f"predicted {facts.x264[h]:.1f} dB"
     return picks
+
+
+def taller(facts: Facts, cands: Sequence[Candidate], lead: Candidate, lead_db: float) -> dict[Candidate, str]:
+    """The taller height, if any, that should beat the leader because downscaling is what limits it.
+
+    Screen text is the usual case. The leader's error is taken as scaling error (known from `detail`) plus coding
+    error, and coding error as growing with the pixel count. In gameplay the scaling part is negligible.
+    """
+
+    def noise(db: float) -> float:
+        return 10 ** (-db / 10)
+
+    here = facts.detail.get(lead.height)
+    if here is None:
+        return {}
+    coding = max(noise(lead_db) - noise(here), noise(lead_db) / 100)
+    predicted = {
+        h: -10 * math.log10(noise(d) + coding * (h / lead.height) ** 2)
+        for h, d in facts.detail.items()
+        if h > lead.height
+    }
+    best = max(predicted, key=predicted.__getitem__, default=None)
+    if best is None or predicted[best] < lead_db + TALLER_MIN_DB:
+        return {}
+    why = f"{lead.height}p can score at most {here:.1f} dB, {best}p {facts.detail[best]:.1f}"
+    return {c: why for c in cands if c.fps == lead.fps and c.height == best}
 
 
 def lower_rates(facts: Facts, cands: Sequence[Candidate], lead: Candidate, lead_db: float) -> dict[Candidate, str]:
@@ -186,8 +215,7 @@ def measure(src: Source, cands: Sequence[Candidate], limit: int, audio: bool, wo
         reel = build_reel(src, slices, work)
         th = max(1, min(4, cpus // 4))
         points = [ex.submit(encode_point, reel, c, crf, work, th, scored=not vp9) for c, crf in jobs]
-        if max(c.height for c in full) < src.height:
-            facts.detail = detail_ceilings(src, reel, sorted({c.height for c in full}, reverse=True))
+        facts.detail = detail_ceilings(src, reel, sorted({c.height for c in full}, reverse=True))
         timeline, facts.judder = clip.result()
         curves: dict[Candidate, CandCurve] = {}
         for (c, _), p in zip(jobs, points):

@@ -28,11 +28,14 @@ def replay(w):
     one_try = [c for c in picks if c.codec == "vp9"][:-1]
     done = {c: cells[c][0] for c in picks if cells[c][0] is not None and not (c in one_try and cells[c][2] > LIMIT)}
     lead = max(done, key=done.get)
+    up = list(plan.taller(facts, list(cells), lead, done[lead]))
+    done |= {c: cells[c][0] for c in up if cells[c][0] is not None and not (c.codec == "vp9" and cells[c][2] > LIMIT)}
+    lead = max(done, key=done.get)
     lower = list(plan.lower_rates(facts, list(cells), lead, done[lead]))
     done |= {c: cells[c][0] for c in lower if cells[c][0] is not None}
     best = max(db for db, final, _ in cells.values() if final and db is not None)
-    encodes = sum(1 + (cells[c][2] > LIMIT and c not in one_try) for c in [*picks, *lower])
-    return max(0.0, best - max(done.values())), encodes, bool(lower)
+    encodes = sum(1 + (cells[c][2] > LIMIT and c not in one_try) for c in [*picks, *up, *lower])
+    return max(0.0, best - max(done.values())), encodes, bool(lower), bool(up)
 
 
 rows = {k: replay(w) for k, w in json.loads((Path(__file__).parent / "windows.json").read_text()).items() if w["fit"]}
@@ -40,5 +43,6 @@ loss = [r[0] for r in rows.values()]
 print(f"{len(rows)} windows: dB lost median {st.median(loss):.3f}, mean {st.mean(loss):.3f}, worst {max(loss):.2f}")
 print(f"encodes (one retry per over-limit first try): mean {st.mean(r[1] for r in rows.values()):.2f}")
 print(f"half rate tried in {sum(r[2] for r in rows.values())}")
+print("taller height tried in", [k for k, r in rows.items() if r[3]])
 print("worst:", ", ".join(f"{k} {r[0]:.2f}" for k, r in sorted(rows.items(), key=lambda t: -t[1][0])[:5]))
 print(f"windows losing 0.5 dB or more: {sum(x >= 0.5 for x in loss)}")

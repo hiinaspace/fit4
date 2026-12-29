@@ -8,7 +8,7 @@ from test_e2e import make_clip, why
 
 from fit4 import ff, plan
 from fit4.encode import Candidate
-from fit4.plan import Facts, first_round, lower_rates
+from fit4.plan import Facts, first_round, lower_rates, taller
 from fit4.probe import probe
 
 HEIGHTS = (1080, 900, 720, 540)
@@ -63,6 +63,16 @@ def test_x264_only_takes_the_best_predicted_and_a_close_second():
     assert list(first_round(f, X264_ONLY)) == [cand("x264", 540)]
 
 
+def test_a_score_near_its_heights_ceiling_calls_for_a_taller_one():
+    # Measured: a 1400p screen recording and a 1080p90 game capture.
+    screen = Facts(detail={1080: 38.4, 900: 35.7, 720: 33.2, 540: 30.0})
+    assert list(taller(screen, GRID, cand("x264", 720), 32.5)) == [cand("x264", 1080), cand("vp9", 1080)]
+    game = Facts(detail={1080: 60.0, 900: 53.7, 720: 51.1, 540: 47.6})
+    assert taller(game, GRID, cand("vp9", 720), 33.8) == {}
+    assert taller(screen, GRID, cand("vp9", 1080), 33.0) == {}
+    assert taller(Facts(), GRID, cand("vp9", 720), 33.0) == {}
+
+
 def test_half_rate_needs_a_judder_ceiling_well_above_the_leader():
     f = Facts(judder={"30": 38.0})
     lead = cand("vp9", 720)
@@ -85,7 +95,7 @@ def test_measure(tmp_path, codecs):
     assert set(f.fit if "vp9" in codecs else f.x264) == {180, 144}
     if "vp9" in codecs:
         assert 0 < f.fit[180] < f.fit[144]
-    assert 5 < f.judder["12"] < 60 and not f.detail
+    assert 5 < f.judder["12"] < 60 and f.detail[max(f.detail)] > 40
     assert not list((tmp_path / "w").glob("reel.*"))
 
 

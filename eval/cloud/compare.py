@@ -149,6 +149,7 @@ def main() -> None:
     ap.add_argument("--clips", type=Path, default=Path(tempfile.gettempdir()) / "fit4-clips")
     a = ap.parse_args()
     parts, doc = a.parts.split(","), {}
+    a.out.parent.mkdir(parents=True, exist_ok=True)
 
     def save(k: str, v: object) -> None:
         doc[k] = v

@@ -268,7 +268,7 @@ def build_reel(src: Source, slices: list[tuple[float, float]], work: Path) -> So
     ins: list[str] = []
     chains = []
     for i, (a, d) in enumerate(slices):
-        ins += ["-ss", f"{a:.3f}", "-t", f"{d:.3f}", "-i", str(src.path)]
+        ins += [*src.hw_args, "-ss", f"{a:.3f}", "-t", f"{d:.3f}", "-i", str(src.path)]
         chains.append(f"[{i}:v]{norm_filter(src)},setpts=PTS-STARTPTS[v{i}]")
     lavfi = (
         ";".join(chains) + ";" + "".join(f"[v{i}]" for i in range(len(slices))) + f"concat=n={len(slices)}:v=1:a=0[out]"

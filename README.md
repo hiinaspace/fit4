@@ -94,6 +94,7 @@ graphics already at 57 dB, past what is visible, and 0.6 dB on a greyscale clip 
 | `--full-grid` | off | encode every codec, height and frame rate, then the leaders again as finals |
 | `--codecs x264` | `x264,vp9` | restrict codecs |
 | `--fps-divs 1` | `1,2` | never consider half the frame rate |
+| `--decoder cpu` | `auto` | never read the source on the graphics card |
 | `--scales 1,0.667` | `1,0.833,0.667,0.5` | fewer heights |
 | `--finals N`, `--jobs N`, `--flat-layout` | `2`, CPU budget, off | with `--full-grid`: finals, most encodes at once, old scheduling |
 
@@ -162,6 +163,21 @@ captures with mostly static backgrounds.
 Exit codes: 0 done (or nothing to do), 1 an encode failed or nothing fit,
 2 bad arguments or unusable input, 3 FFmpeg missing or lacking a feature,
 130 interrupted.
+
+## Decoding on the graphics card
+
+Every encode reads the source again. With an NVIDIA card and an FFmpeg that has `cuda`, fit4 lets the card decode it:
+sweeps of four 1080p90 and 4K clips took 7 to 18% less time (RTX 4090, 8 CPU threads), and chose the same encodes, byte
+for byte. Encoding stays on the CPU.
+
+`--decoder auto|cpu|gpu` (default `auto`):
+
+- `auto`: decode a few frames of the clip both ways, and use the card only if they match exactly.
+- `cpu`: never use the card.
+- `gpu`: use the card or exit with an error (exit 2) saying why not.
+
+If the card fails during a run, fit4 says so once, redoes that step on the CPU and stays there. The progress log has a
+line `decoding: ...`, and `results.json` has a `decoder` object (`hwaccel`, `reason`, `fell_back`).
 
 ## Faster VP9 (optional libvpx)
 

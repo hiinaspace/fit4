@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 from dataclasses import dataclass, replace
 from fractions import Fraction
@@ -33,17 +32,18 @@ class Source:
     audio_channels: int = 0
     start: float = 0.0  # trim: seconds skipped at the front (duration is already the trimmed length)
     trimmed: bool = False
+    hwaccel: str = ""  # ffmpeg -hwaccel for reading this file; "" = decode on the CPU (see hwdec.py)
+
+    @property
+    def hw_args(self) -> list[str]:
+        return ["-hwaccel", self.hwaccel] if self.hwaccel else []
 
     @property
     def in_args(self) -> list[str]:
-        """Input-side seek/limit options; put before `-i <path>`."""
-        hw = os.environ.get(
-            "FIT4_HWDEC", ""
-        )  # experiment: "cuda" decodes on the graphics card, frames come back to RAM
-        args = ["-hwaccel", hw] if hw else []
-        if self.trimmed:
-            args += ["-ss", f"{self.start:.3f}", "-t", f"{self.duration:.3f}"]
-        return args
+        """Input-side decoder and seek/limit options; put before `-i <path>`."""
+        if not self.trimmed:
+            return self.hw_args
+        return [*self.hw_args, "-ss", f"{self.start:.3f}", "-t", f"{self.duration:.3f}"]
 
     @property
     def in_matrix(self) -> str:

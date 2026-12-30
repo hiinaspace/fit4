@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from dataclasses import dataclass, replace
 from fractions import Fraction
@@ -36,9 +37,13 @@ class Source:
     @property
     def in_args(self) -> list[str]:
         """Input-side seek/limit options; put before `-i <path>`."""
-        if not self.trimmed:
-            return []
-        return ["-ss", f"{self.start:.3f}", "-t", f"{self.duration:.3f}"]
+        hw = os.environ.get(
+            "FIT4_HWDEC", ""
+        )  # experiment: "cuda" decodes on the graphics card, frames come back to RAM
+        args = ["-hwaccel", hw] if hw else []
+        if self.trimmed:
+            args += ["-ss", f"{self.start:.3f}", "-t", f"{self.duration:.3f}"]
+        return args
 
     @property
     def in_matrix(self) -> str:

@@ -166,13 +166,15 @@ Exit codes: 0 done (or nothing to do), 1 an encode failed or nothing fit,
 
 ## Decoding on the graphics card
 
-Every encode reads the source again. With an NVIDIA card and an FFmpeg that has `cuda`, fit4 lets the card decode it:
-sweeps of four 1080p90 and 4K clips took 7 to 18% less time (RTX 4090, 8 CPU threads), and chose the same encodes, byte
-for byte. Encoding stays on the CPU.
+Every encode reads the source again. HEVC (what many recorders and phones write) is slow to decode on a CPU, so with an
+NVIDIA card and an FFmpeg that has `cuda`, fit4 lets the card decode it. Sweeps of four HEVC clips (1080p90 and 4K30)
+took 6 to 18% less time on an RTX 4090 and 8 CPU threads, and the chosen video was the same, bit for bit. Encoding
+stays on the CPU. The card used about 1 GB of its memory.
 
 `--decoder auto|cpu|gpu` (default `auto`):
 
-- `auto`: decode a few frames of the clip both ways, and use the card only if they match exactly.
+- `auto`: use the card for HEVC clips of more than about 4 s of 1080p90, after decoding a few frames both ways to see
+  that they match exactly. h264 and AV1 stay on the CPU: the card made h264 slower and AV1 no better.
 - `cpu`: never use the card.
 - `gpu`: use the card or exit with an error (exit 2) saying why not.
 

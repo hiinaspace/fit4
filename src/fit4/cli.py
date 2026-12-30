@@ -189,7 +189,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--decoder",
         choices=hwdec.MODES,
         default="auto",
-        help="what decodes the source: auto = an NVIDIA graphics card when it reads this clip exactly as the CPU does, "
+        help="what decodes the source: auto = an NVIDIA graphics card for HEVC clips it reads exactly as the CPU does, "
         "else the CPU; cpu = never use the card; gpu = require it (default: %(default)s)",
     )
     ap.add_argument("--no-audio", action="store_true", help="drop the audio track (frees its bits for video)")

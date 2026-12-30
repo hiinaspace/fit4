@@ -13,8 +13,8 @@ from fit4.preflight import build_reel
 from fit4.probe import BadInput, Source, probe, trim
 
 SRC = Source(
-    path=Path("x.mp4"), width=1280, height=720, fps=Fraction(30), duration=20.0, nb_frames=600,
-    full_range=False, colorspace="bt709", has_audio=False, size=3_000_000, video_codec="h264", hwaccel="cuda",
+    path=Path("x.mp4"), width=1280, height=720, fps=Fraction(30), duration=30.0, nb_frames=900,
+    full_range=False, colorspace="bt709", has_audio=False, size=3_000_000, video_codec="hevc", hwaccel="cuda",
 )  # fmt: skip
 CMD = [*ff.FFMPEG, "-y", "-hwaccel", "cuda", "-ss", "1", "-i", "x.mp4", "out.mp4"]
 CPU_CMD = [*ff.FFMPEG, "-y", "-ss", "1", "-i", "x.mp4", "out.mp4"]
@@ -111,6 +111,14 @@ def test_select(monkeypatch, gpu, cpu, why):
             hwdec.select("gpu", SRC)
 
 
+@pytest.mark.parametrize("clip", [cli.replace(SRC, video_codec="h264"), cli.replace(SRC, nb_frames=90)])
+def test_auto_does_not_try_clips_the_card_would_slow_down(monkeypatch, clip):
+    tried = []
+    monkeypatch.setattr(hwdec, "check", tried.append)
+    assert not hwdec.select("auto", clip).hwaccel and not tried
+    assert hwdec.select("gpu", clip).hwaccel and tried
+
+
 @needs_ffmpeg[0]
 @needs_ffmpeg[1]
 def test_the_reel_is_read_with_the_chosen_decoder(tmp_path, monkeypatch):
@@ -132,6 +140,7 @@ def test_same_video_whatever_decodes(tmp_path, capsys, monkeypatch, break_card):
     """Real sweeps with and without the card. Without one here (or with it broken after the check) both use the CPU."""
     clip = tmp_path / "clip.mp4"
     make_clip(clip, audio=False)
+    monkeypatch.setattr(hwdec, "not_worth_it", lambda _src: None)  # the test clip is small and h264
     if break_card:
         monkeypatch.setattr(hwdec, "check", lambda _src: None)
         monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "")

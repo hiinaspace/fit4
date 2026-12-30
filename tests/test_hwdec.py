@@ -8,6 +8,7 @@ from test_e2e import make_clip
 from test_e2e import pytestmark as needs_ffmpeg
 
 from fit4 import cli, ff, hwdec
+from fit4.encode import norm_filter
 from fit4.preflight import build_reel
 from fit4.probe import BadInput, Source, probe, trim
 
@@ -45,6 +46,28 @@ def test_arguments():
     assert SRC.in_args == ["-hwaccel", "cuda"]
     assert trim(SRC, 2, 5).in_args == ["-hwaccel", "cuda", "-ss", "2.000", "-t", "5.000"]
     assert ff.without_hwaccel(CMD) == CPU_CMD
+
+
+@needs_ffmpeg[0]
+@needs_ffmpeg[1]
+@pytest.mark.parametrize("pix_fmt", ["yuv420p", "yuvj420p", "yuv420p10le"])
+def test_unpacking_changes_nothing(tmp_path, pix_fmt):
+    """The filter for a card's frames gives the plain filter's pixels: from planar frames (a run that fell back to
+    the CPU) and from the NV12 or P010 a card returns. bt601 in, so that the matrix is converted too."""
+    raw = [*ff.FFMPEG, "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=5:d=1", "-vf"]
+    src = Source(
+        path=Path("x"), width=640, height=360, fps=Fraction(5), duration=1.0, nb_frames=5, pix_fmt=pix_fmt,
+        full_range=pix_fmt == "yuvj420p", colorspace="smpte170m", has_audio=False, size=1,
+    )  # fmt: skip
+    rng = "pc" if src.full_range else "tv"
+    start = f"scale=out_range={rng}:out_color_matrix=bt601,format={pix_fmt.replace('yuvj', 'yuv')}"
+    packed = f"{start},format={'p010le' if '10' in pix_fmt else 'nv12'}"
+    card = norm_filter(cli.replace(src, hwaccel="cuda"), 240)
+
+    def md5(*filters):
+        return ff.run([*raw, ",".join(filters), "-f", "md5", "-"], capture=True).stdout
+
+    assert md5(start, norm_filter(src, 240)) == md5(start, card) == md5(packed, card)
 
 
 def test_a_failure_moves_the_run_to_the_cpu(calls):

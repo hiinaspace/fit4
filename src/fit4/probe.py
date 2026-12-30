@@ -32,6 +32,7 @@ class Source:
     audio_channels: int = 0
     start: float = 0.0  # trim: seconds skipped at the front (duration is already the trimmed length)
     trimmed: bool = False
+    pix_fmt: str = ""  # ffprobe pix_fmt, e.g. "yuv420p10le"
     hwaccel: str = ""  # ffmpeg -hwaccel for reading this file; "" = decode on the CPU (see hwdec.py)
 
     @property
@@ -105,6 +106,7 @@ def from_ffprobe(path: Path, info: dict) -> Source:
         has_audio=bool(audios),
         size=int(fmt.get("size") or path.stat().st_size),
         video_codec=video.get("codec_name", ""),
+        pix_fmt=video.get("pix_fmt", ""),
         audio_codec=audios[0].get("codec_name", "") if audios else "",
         audio_channels=int(audios[0].get("channels") or 2) if audios else 0,
     )

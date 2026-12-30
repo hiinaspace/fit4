@@ -34,7 +34,9 @@ def frame_hashes(src: Source, gpu: bool) -> list[str]:
     instead of FFmpeg's silent switch to software. Turning a rotated clip upright would need the frames in RAM first.
     """
     hw = ["-hwaccel", HWACCEL, "-hwaccel_output_format", HWACCEL] if gpu else []
-    vf = ("hwdownload,format=nv12|p010le," if gpu else "") + norm_filter(src)
+    src = replace(src, hwaccel=HWACCEL if gpu else "")
+    layout = "p010le" if "10" in src.pix_fmt else "nv12"
+    vf = (f"hwdownload,format={layout}," if gpu else "") + norm_filter(src)
     cmd = [
         *ff.FFMPEG, "-v", "error", "-noautorotate", *hw, *replace(src, hwaccel="").in_args, "-i", str(src.path),
         "-map", "0:V:0", "-vf", vf, "-frames:v", str(CHECK_FRAMES), "-f", "framemd5", "-",

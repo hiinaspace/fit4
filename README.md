@@ -94,6 +94,7 @@ graphics already at 57 dB, past what is visible, and 0.6 dB on a greyscale clip 
 | `--full-grid` | off | encode every codec, height and frame rate, then the leaders again as finals |
 | `--codecs x264` | `x264,vp9` | restrict codecs |
 | `--fps-divs 1` | `1,2` | never consider half the frame rate |
+| `--decoder cpu` | `auto` | never read the source on the graphics card |
 | `--scales 1,0.667` | `1,0.833,0.667,0.5` | fewer heights |
 | `--finals N`, `--jobs N`, `--flat-layout` | `2`, CPU budget, off | with `--full-grid`: finals, most encodes at once, old scheduling |
 
@@ -162,6 +163,23 @@ captures with mostly static backgrounds.
 Exit codes: 0 done (or nothing to do), 1 an encode failed or nothing fit,
 2 bad arguments or unusable input, 3 FFmpeg missing or lacking a feature,
 130 interrupted.
+
+## Decoding on the graphics card
+
+Every encode reads the source again. HEVC (what many recorders and phones write) is slow to decode on a CPU, so with an
+NVIDIA card and an FFmpeg that has `cuda`, fit4 lets the card decode it. Sweeps of four HEVC clips (1080p90 and 4K30)
+took 6 to 18% less time on an RTX 4090 and 8 CPU threads, and the chosen video was the same, bit for bit. Encoding
+stays on the CPU. The card used about 1 GB of its memory.
+
+`--decoder auto|cpu|gpu` (default `auto`):
+
+- `auto`: use the card for HEVC clips of more than about 4 s of 1080p90, after decoding a few frames both ways to see
+  that they match exactly. h264 and AV1 stay on the CPU: the card made h264 slower and AV1 no better.
+- `cpu`: never use the card.
+- `gpu`: use the card or exit with an error (exit 2) saying why not.
+
+If the card fails during a run, fit4 says so once, redoes that step on the CPU and stays there. The progress log has a
+line `decoding: ...`, and `results.json` has a `decoder` object (`hwaccel`, `reason`, `fell_back`).
 
 ## Faster VP9 (optional libvpx)
 

@@ -55,6 +55,10 @@ def norm_filter(src: Source, height: int | None = None, fps: Fraction | None = N
     reference, so the colour conversion itself is never scored as loss.
     """
     parts = []
+    if src.hwaccel:
+        # A card returns NV12 (P010 for 10-bit), which swscale rounds differently from planar frames when it also
+        # converts the colour matrix. Unpacking them first is lossless and gives the CPU decoder's exact result.
+        parts.append("format=yuv420p|yuv420p10le")
     if fps is not None and fps != src.fps:
         parts.append(f"fps=fps={fps}")
     h = height or src.height

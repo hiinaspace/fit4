@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import shutil
 import subprocess
-from collections.abc import Iterable, Mapping, Sequence
+import threading
+from collections.abc import Callable, Iterable, Mapping, Sequence
 
 # Every ffmpeg call gets -nostdin and stdin=DEVNULL. Otherwise ffmpeg reads the
 # terminal for its interactive keys and can swallow a caller's heredoc or piped
@@ -24,13 +25,74 @@ class MissingFFmpeg(RuntimeError):
     """ffmpeg/ffprobe absent, or the build lacks an encoder or filter."""
 
 
+class _HwState:
+    """Whether graphics-card decoding has failed in this run; encodes call `run` from several threads."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.failed = False
+        self.log: Callable[[str], None] = lambda _msg: None
+
+
+_hw = _HwState()
+
+
+def reset_hwaccel(log: Callable[[str], None] | None = None) -> None:
+    """Forget an earlier failure (once per invocation, before the sweep) and say where to report a new one."""
+    with _hw.lock:
+        _hw.failed = False
+        _hw.log = log or (lambda _msg: None)
+
+
+def hwaccel_failed() -> bool:
+    return _hw.failed
+
+
+def without_hwaccel(args: Sequence[str]) -> list[str]:
+    out: list[str] = []
+    it = iter(args)
+    for a in it:
+        if a == "-hwaccel":
+            next(it, None)
+        else:
+            out.append(a)
+    return out
+
+
 def run(
-    args: Sequence[str], *, capture: bool = False, env: Mapping[str, str] | None = None
+    args: Sequence[str],
+    *,
+    capture: bool = False,
+    env: Mapping[str, str] | None = None,
+    timeout: float | None = None,
+    cpu_retry: bool = True,
 ) -> subprocess.CompletedProcess[str]:
-    """Run a command; `env` (a full environment) replaces the inherited one for this call only."""
+    """Run a command; `env` (a full environment) replaces the inherited one for this call only.
+
+    A command that decodes with -hwaccel and fails is run again without it, so it must be safe to run twice;
+    `cpu_retry=False` lets it fail instead.
+    """
     if args[0] == "ffmpeg" and "-nostdin" not in args:
         raise AssertionError("ffmpeg call without -nostdin")
-    return subprocess.run(list(args), stdin=subprocess.DEVNULL, check=True, capture_output=capture, text=True, env=env)
+
+    def go(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            cmd, stdin=subprocess.DEVNULL, check=True, capture_output=capture, text=True, env=env, timeout=timeout
+        )
+
+    if "-hwaccel" not in args or not cpu_retry:
+        return go(list(args))
+    if _hw.failed:
+        return go(without_hwaccel(args))
+    try:
+        return go(list(args))
+    except subprocess.CalledProcessError:
+        done = go(without_hwaccel(args))  # fails again if the card was not the problem
+        with _hw.lock:
+            first, _hw.failed = not _hw.failed, True
+        if first:
+            _hw.log("decoding on the graphics card failed; redid that step on the CPU, which does the rest too")
+        return done
 
 
 def parse_listing(text: str) -> set[str]:

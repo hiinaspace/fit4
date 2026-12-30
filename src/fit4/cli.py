@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import time
+from dataclasses import replace
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
@@ -23,7 +24,7 @@ from rich.progress import (
     TimeRemainingColumn,
 )
 
-from . import bench, ff, plan, report, vpxlib
+from . import bench, ff, hwdec, plan, report, vpxlib
 from .boards import BOARDS, Board
 from .encode import EXT, Candidate, FirstPassCache, budget_kbps
 from .layout import Layout, available_cpus, plan_layout
@@ -184,6 +185,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="libvpx for VP9 encodes: auto = the faster build when it is installed and this ffmpeg loads it, else "
         "the stock one; stock = never use it; fast = require it (default: %(default)s)",
     )
+    ap.add_argument(
+        "--decoder",
+        choices=hwdec.MODES,
+        default="auto",
+        help="what decodes the source: auto = an NVIDIA graphics card for HEVC clips it reads exactly as the CPU does, "
+        "else the CPU; cpu = never use the card; gpu = require it (default: %(default)s)",
+    )
     ap.add_argument("--no-audio", action="store_true", help="drop the audio track (frees its bits for video)")
     ap.add_argument("--force", action="store_true", help="re-encode even if the source already fits")
     ap.add_argument("--work", type=Path, help="work and report directory; default <input>.fit4.d next to the input")
@@ -341,6 +349,11 @@ def run(args: argparse.Namespace) -> int:
             f"trim the clip or raise --limit{hint}"
         )
 
+    ff.reset_hwaccel(log)
+    decoder = hwdec.select(args.decoder, src)
+    log(hwdec.describe(decoder))
+    src = replace(src, hwaccel=decoder.hwaccel)
+
     stem = args.input.stem
     work = args.work or args.input.with_name(f"{stem}.fit4.d")
     work.mkdir(parents=True, exist_ok=True)
@@ -377,7 +390,11 @@ def run(args: argparse.Namespace) -> int:
         for stage, ts in (("screen", screen), ("final", finals))
         for t in ts
     ]
-    doc = {"vp9_encoder": vpxlib.record() if "vp9" in codecs else None, "results": results}
+    doc = {
+        "vp9_encoder": vpxlib.record() if "vp9" in codecs else None,
+        "decoder": hwdec.record(decoder),
+        "results": results,
+    }
     (work / "results.json").write_text(json.dumps(doc, indent=1))
     log(
         f"chose {chosen.cand.label()}: {chosen.enc.size:,} B, XPSNR {chosen.score.xpsnr_yuv:.2f} "
